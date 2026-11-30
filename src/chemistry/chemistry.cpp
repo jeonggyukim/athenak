@@ -157,7 +157,7 @@ void Chemistry::UpdateChemistry() {
           SolverDiagnostics this_cell;
           this_cell.nsub_total = ode_solver.SolveODE();
           this_cell.nsub_peak = this_cell.nsub_total;
-          this_cell.n_cells_nsub_max =
+          this_cell.ncells_nsub_max =
               (this_cell.nsub_total >= ode_settings.semi_implicit_nsub_max) ? 1 : 0;
           cell_diag += this_cell;
         } else {
@@ -180,19 +180,19 @@ void Chemistry::UpdateChemistry() {
   if constexpr (std::is_same_v<ODE_Solver_t<Network_t>,
                                ode_solvers::SemiImplicit<Network_t>>) {
 #if MPI_PARALLEL_ENABLED
-    std::int64_t sums[2] = {diag.n_cells_nsub_max, diag.nsub_total};
+    std::int64_t sums[2] = {diag.ncells_nsub_max, diag.nsub_total};
     MPI_Allreduce(MPI_IN_PLACE, sums, 2, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
     MPI_Allreduce(MPI_IN_PLACE, &diag.nsub_peak, 1, MPI_INT64_T, MPI_MAX,
                   MPI_COMM_WORLD);
-    diag.n_cells_nsub_max = sums[0];
+    diag.ncells_nsub_max = sums[0];
     diag.nsub_total = sums[1];
 #endif
     static int const ndiag = my_pin->GetOrAddInteger("time", "ndiag", 1);
     int const ncycle = pmy_pack->pmesh->ncycle;
     if (global_variable::my_rank == 0) {
-      if (diag.n_cells_nsub_max > 0) {
+      if (diag.ncells_nsub_max > 0) {
         std::cout << "### WARNING in Chemistry::UpdateChemistry: "
-                  << diag.n_cells_nsub_max
+                  << diag.ncells_nsub_max
                   << " cells reached the maximum number of substeps at cycle "
                   << ncycle << std::endl;
       }

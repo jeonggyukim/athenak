@@ -44,16 +44,16 @@ struct ChemistryTaskIDs {
 //  \brief per-cycle diagnostics of the ODE solver, reduced over cells with
 //  Kokkos::Sum. The counts are summed and nsub_peak takes the maximum
 struct SolverDiagnostics {
-  std::int64_t n_cells_nsub_max;  // cells that reached the maximum number of substeps
-  std::int64_t nsub_total;        // substeps summed over cells
-  std::int64_t nsub_peak;         // largest number of substeps taken by any cell
+  std::int64_t ncells_nsub_max;  // cells that reached the maximum number of substeps
+  std::int64_t nsub_total;       // substeps summed over cells
+  std::int64_t nsub_peak;        // largest number of substeps taken by any cell
 
   KOKKOS_INLINE_FUNCTION
-  SolverDiagnostics() : n_cells_nsub_max(0), nsub_total(0), nsub_peak(0) {}
+  SolverDiagnostics() : ncells_nsub_max(0), nsub_total(0), nsub_peak(0) {}
 
   KOKKOS_INLINE_FUNCTION
   SolverDiagnostics& operator+=(const SolverDiagnostics& src) {
-    n_cells_nsub_max += src.n_cells_nsub_max;
+    ncells_nsub_max += src.ncells_nsub_max;
     nsub_total += src.nsub_total;
     nsub_peak = (src.nsub_peak > nsub_peak) ? src.nsub_peak : nsub_peak;
     return *this;
