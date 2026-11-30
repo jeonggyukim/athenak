@@ -175,12 +175,15 @@ class SemiImplicit {
         pin->GetOrAddBoolean(module, "semi_implicit_refresh_rates", true)};
   }
 
+  /// Returns the number of substeps taken. When it equals `semi_implicit_nsub_max`,
+  /// the last substep took all the time that was left
   KOKKOS_FUNCTION
-  void SolveODE() {
+  int SolveODE() {
     auto& y = ode_system.y;
     const Real t_end = t_start + dt;
     Real t_now = t_start;
-    for (int n = 0; t_now < t_end; n++) {
+    int n = 0;
+    for (; t_now < t_end; n++) {
       Real y_n[ode_t::neqs];  // NOLINT(runtime/arrays)
       for (int i = 0; i < ode_t::neqs; i++) {
         y_n[i] = Kokkos::fmax(y(i), 0.0);
@@ -201,6 +204,7 @@ class SemiImplicit {
       UpdateSpeciesInOrder_(typename ode_t::UpdateOrder{}, y_n, ghosts, h);
       t_now = (h == t_left) ? t_end : t_now + h;
     }
+    return n;
   }
 
  private:

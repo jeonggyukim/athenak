@@ -9,15 +9,18 @@
 #include "chemistry/chemistry.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "athena.hpp"
 #include "eos/eos.hpp"
+#include "globals.hpp"
 #include "hydro/hydro.hpp"
 #include "mhd/mhd.hpp"
 #include "ode_solvers/ode_solvers.hpp"
@@ -113,14 +116,22 @@ void Chemistry::UpdateChemistry() {
   // ----- Get all the loop limits and generate the parallel policy ------
   int const species_start_idx = chemistry_scalars_first_idx;
 
-  par_for(
-      "Chemistry_ODE_Solve", DevExeSpace(), 0, pmy_pack->nmb_thispack - 1,
-      pmy_pack->pmesh->mb_indcs.ks, pmy_pack->pmesh->mb_indcs.ke,
-      pmy_pack->pmesh->mb_indcs.js, pmy_pack->pmesh->mb_indcs.je,
-      pmy_pack->pmesh->mb_indcs.is, pmy_pack->pmesh->mb_indcs.ie,
+  auto& indcs = pmy_pack->pmesh->mb_indcs;
+  int const is = indcs.is, js = indcs.js, ks = indcs.ks;
+  int const nx1 = indcs.nx1, nx2 = indcs.nx2, nx3 = indcs.nx3;
+  int const nji = nx2 * nx1;
+  int const nkji = nx3 * nji;
+  int const nmkji = pmy_pack->nmb_thispack * nkji;
 
-      KOKKOS_LAMBDA(const int& mb_idx, const int& k, const int& j,
-                    const int& i) {
+  SolverDiagnostics diag;
+  Kokkos::parallel_reduce(
+      "Chemistry_ODE_Solve", Kokkos::RangePolicy<>(DevExeSpace(), 0, nmkji),
+      KOKKOS_LAMBDA(const int& idx, SolverDiagnostics& cell_diag) {
+        const int mb_idx = idx / nkji;
+        const int k = (idx - mb_idx * nkji) / nji + ks;
+        const int j = (idx - mb_idx * nkji - (k - ks) * nji) / nx1 + js;
+        const int i = idx - mb_idx * nkji - (k - ks) * nji - (j - js) * nx1 + is;
+
         // Create the chemisty object
         Network_t chem_net(network_settings, mb_idx, k, j, i, w0, sizes, ir,
                            density_cgs, mu_H_local, gamma, hydrogen_mass_cgs,
@@ -142,7 +153,16 @@ void Chemistry::UpdateChemistry() {
 
         // ------ Solve the ODEs ------
         ODE_Solver_t ode_solver(ode_settings, chem_net, t_start, dt);
-        ode_solver.SolveODE();
+        if constexpr (std::is_same_v<decltype(ode_solver.SolveODE()), int>) {
+          SolverDiagnostics this_cell;
+          this_cell.nsub_total = ode_solver.SolveODE();
+          this_cell.nsub_peak = this_cell.nsub_total;
+          this_cell.n_cells_nsub_max =
+              (this_cell.nsub_total >= ode_settings.semi_implicit_nsub_max) ? 1 : 0;
+          cell_diag += this_cell;
+        } else {
+          ode_solver.SolveODE();
+        }
 
         // ------ Write cell values back out ------
         // Chemistry scalars
@@ -154,7 +174,37 @@ void Chemistry::UpdateChemistry() {
 
         // Write internal energy
         w0(mb_idx, IEN, k, j, i) = chem_net.y(Network_t::IIE);
-      });
+      },
+      Kokkos::Sum<SolverDiagnostics>(diag));
+
+  if constexpr (std::is_same_v<ODE_Solver_t<Network_t>,
+                               ode_solvers::SemiImplicit<Network_t>>) {
+#if MPI_PARALLEL_ENABLED
+    std::int64_t sums[2] = {diag.n_cells_nsub_max, diag.nsub_total};
+    MPI_Allreduce(MPI_IN_PLACE, sums, 2, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &diag.nsub_peak, 1, MPI_INT64_T, MPI_MAX,
+                  MPI_COMM_WORLD);
+    diag.n_cells_nsub_max = sums[0];
+    diag.nsub_total = sums[1];
+#endif
+    static int const ndiag = my_pin->GetOrAddInteger("time", "ndiag", 1);
+    int const ncycle = pmy_pack->pmesh->ncycle;
+    if (global_variable::my_rank == 0) {
+      if (diag.n_cells_nsub_max > 0) {
+        std::cout << "### WARNING in Chemistry::UpdateChemistry: "
+                  << diag.n_cells_nsub_max
+                  << " cells reached the maximum number of substeps at cycle "
+                  << ncycle << std::endl;
+      }
+      if (ndiag > 0 && ncycle % ndiag == 0) {
+        std::int64_t const ncells_total = pmy_pack->pmesh->nmb_total *
+                                          static_cast<std::int64_t>(nkji);
+        std::cout << "chemistry substeps at cycle " << ncycle << ": mean "
+                  << static_cast<double>(diag.nsub_total) / ncells_total
+                  << ", max " << diag.nsub_peak << std::endl;
+      }
+    }
+  }
 }
 
 // Instantiate the different versions of UpdateChemistry
