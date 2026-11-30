@@ -46,7 +46,7 @@ struct ChemistryTaskIDs {
 struct SolverDiagnostics {
   std::int64_t n_cells_nsub_max;  // cells that reached the maximum number of substeps
   std::int64_t nsub_total;        // substeps summed over cells
-  std::int64_t nsub_peak;         // largest number of substeps in one cell
+  std::int64_t nsub_peak;         // largest number of substeps taken by any cell
 
   KOKKOS_INLINE_FUNCTION
   SolverDiagnostics() : n_cells_nsub_max(0), nsub_total(0), nsub_peak(0) {}
