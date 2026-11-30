@@ -35,6 +35,7 @@ Chemistry::Chemistry(MeshBlockPack* ppack, ParameterInput* pin)
       is_mhd_enabled(pin->DoesBlockExist("mhd")),
       nscalars_chemistry(SetupGetNumChemistryScalars(ppack, pin, -1, false)),
       mu_H(pin->GetOrAddReal("chemistry", "mu_H", 1.4)),
+      print_nsub(pin->GetOrAddBoolean("chemistry", "print_nsub", false)),
       chemistry_scalars_first_idx(ComputeChemistryScalarsStartIndex()),
       my_pin(pin),
       pchem_rad(ppack, pin) {
@@ -196,7 +197,7 @@ void Chemistry::UpdateChemistry() {
                   << " cells reached the maximum number of substeps at cycle "
                   << ncycle << std::endl;
       }
-      if (ndiag > 0 && ncycle % ndiag == 0) {
+      if (print_nsub && ndiag > 0 && ncycle % ndiag == 0) {
         std::int64_t const ncells_total = pmy_pack->pmesh->nmb_total *
                                           static_cast<std::int64_t>(nkji);
         std::cout << "chemistry substeps at cycle " << ncycle << ": mean "

@@ -81,6 +81,9 @@ class Chemistry {
   // Mean molecular weight per hydrogen atom
   Real const mu_H;
 
+  // Print the mean and maximum number of substeps every ndiag cycles
+  bool const print_nsub;
+
   // ================
   // Member Functions
   // ================
