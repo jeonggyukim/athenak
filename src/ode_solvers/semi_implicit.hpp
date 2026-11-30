@@ -182,8 +182,8 @@ class SemiImplicit {
     auto& y = ode_system.y;
     const Real t_end = t_start + dt;
     Real t_now = t_start;
-    int n = 0;
-    for (; t_now < t_end; n++) {
+    int nsub = 0;
+    while (t_now < t_end) {
       Real y_n[ode_t::neqs];  // NOLINT(runtime/arrays)
       for (int i = 0; i < ode_t::neqs; i++) {
         y_n[i] = Kokkos::fmax(y(i), 0.0);
@@ -197,14 +197,15 @@ class SemiImplicit {
       // The last allowed substep takes all the time that is left
       const Real t_left = t_end - t_now;
       const Real h =
-          (n >= nsub_max - 1) ? t_left : ChooseStep_(ghosts, edot, t_left);
+          (nsub >= nsub_max - 1) ? t_left : ChooseStep_(ghosts, edot, t_left);
 
       UpdateEnergy_(edot, dedot_de, h);
       if (refresh_rates) ghosts = ode_system.SetupNextStep(y);
       UpdateSpeciesInOrder_(typename ode_t::UpdateOrder{}, y_n, ghosts, h);
       t_now = (h == t_left) ? t_end : t_now + h;
+      nsub++;
     }
-    return n;
+    return nsub;
   }
 
  private:
