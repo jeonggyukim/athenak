@@ -9,7 +9,6 @@
 #include "chemistry/chemistry.hpp"
 
 #include <algorithm>
-#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -35,10 +34,10 @@ Chemistry::Chemistry(MeshBlockPack* ppack, ParameterInput* pin)
       is_mhd_enabled(pin->DoesBlockExist("mhd")),
       nscalars_chemistry(SetupGetNumChemistryScalars(ppack, pin, -1, false)),
       mu_H(pin->GetOrAddReal("chemistry", "mu_H", 1.4)),
-      print_nsub(pin->GetOrAddBoolean("chemistry", "print_nsub", false)),
       chemistry_scalars_first_idx(ComputeChemistryScalarsStartIndex()),
       my_pin(pin),
-      pchem_rad(ppack, pin) {
+      pchem_rad(ppack, pin),
+      ncells_nsub_max("ncells_nsub_max") {
   // Verify that units are enables
   if (!pin->DoesBlockExist("units")) {
     std::cerr
@@ -118,21 +117,24 @@ void Chemistry::UpdateChemistry() {
   int const species_start_idx = chemistry_scalars_first_idx;
 
   auto& indcs = pmy_pack->pmesh->mb_indcs;
-  int const is = indcs.is, js = indcs.js, ks = indcs.ks;
-  int const nx1 = indcs.nx1, nx2 = indcs.nx2, nx3 = indcs.nx3;
-  int const nji = nx2 * nx1;
-  int const nkji = nx3 * nji;
-  int const nmkji = pmy_pack->nmb_thispack * nkji;
+  int const nmb = pmy_pack->nmb_thispack;
 
-  SolverDiagnostics diag;
-  Kokkos::parallel_reduce(
-      "Chemistry_ODE_Solve", Kokkos::RangePolicy<>(DevExeSpace(), 0, nmkji),
-      KOKKOS_LAMBDA(const int& idx, SolverDiagnostics& cell_diag) {
-        const int mb_idx = idx / nkji;
-        const int k = (idx - mb_idx * nkji) / nji + ks;
-        const int j = (idx - mb_idx * nkji - (k - ks) * nji) / nx1 + js;
-        const int i = idx - mb_idx * nkji - (k - ks) * nji - (j - js) * nx1 + is;
+  // ----- Count the cells that reach nsub_max (semi-implicit solver only) -----
+  // An atomic increment, which is rare
+  constexpr bool count_nsub =
+      std::is_same_v<ODE_Solver_t<Network_t>, ode_solvers::SemiImplicit<Network_t>>;
+  int nsub_max = std::numeric_limits<int>::max();
+  if constexpr (count_nsub) {
+    nsub_max = ode_settings.semi_implicit_nsub_max;
+  }
+  auto &ncells_nsub_max_ = ncells_nsub_max;
 
+  par_for(
+      "Chemistry_ODE_Solve", DevExeSpace(), 0, nmb - 1, indcs.ks, indcs.ke,
+      indcs.js, indcs.je, indcs.is, indcs.ie,
+
+      KOKKOS_LAMBDA(const int& mb_idx, const int& k, const int& j,
+                    const int& i) {
         // Create the chemisty object
         Network_t chem_net(network_settings, mb_idx, k, j, i, w0, sizes, ir,
                            density_cgs, mu_H_local, gamma, hydrogen_mass_cgs,
@@ -154,15 +156,16 @@ void Chemistry::UpdateChemistry() {
 
         // ------ Solve the ODEs ------
         ODE_Solver_t ode_solver(ode_settings, chem_net, t_start, dt);
+        // nvcc does not allow a device lambda to capture a variable for the
+        // first time inside if constexpr, so only the call is in it
+        int nsub = 0;
         if constexpr (std::is_same_v<decltype(ode_solver.SolveODE()), int>) {
-          SolverDiagnostics this_cell;
-          this_cell.nsub_total = ode_solver.SolveODE();
-          this_cell.nsub_peak = this_cell.nsub_total;
-          this_cell.ncells_nsub_max =
-              (this_cell.nsub_total >= ode_settings.semi_implicit_nsub_max) ? 1 : 0;
-          cell_diag += this_cell;
+          nsub = ode_solver.SolveODE();
         } else {
           ode_solver.SolveODE();
+        }
+        if (nsub >= nsub_max) {
+          Kokkos::atomic_inc(&ncells_nsub_max_());
         }
 
         // ------ Write cell values back out ------
@@ -175,35 +178,18 @@ void Chemistry::UpdateChemistry() {
 
         // Write internal energy
         w0(mb_idx, IEN, k, j, i) = chem_net.y(Network_t::IIE);
-      },
-      Kokkos::Sum<SolverDiagnostics>(diag));
+      });
 
-  if constexpr (std::is_same_v<ODE_Solver_t<Network_t>,
-                               ode_solvers::SemiImplicit<Network_t>>) {
-#if MPI_PARALLEL_ENABLED
-    std::int64_t sums[2] = {diag.ncells_nsub_max, diag.nsub_total};
-    MPI_Allreduce(MPI_IN_PLACE, sums, 2, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
-    MPI_Allreduce(MPI_IN_PLACE, &diag.nsub_peak, 1, MPI_INT64_T, MPI_MAX,
-                  MPI_COMM_WORLD);
-    diag.ncells_nsub_max = sums[0];
-    diag.nsub_total = sums[1];
-#endif
-    static int const ndiag = my_pin->GetOrAddInteger("time", "ndiag", 1);
-    int const ncycle = pmy_pack->pmesh->ncycle;
-    if (global_variable::my_rank == 0) {
-      if (diag.ncells_nsub_max > 0) {
-        std::cout << "### WARNING in Chemistry::UpdateChemistry: "
-                  << diag.ncells_nsub_max
-                  << " cells reached the maximum number of substeps at cycle "
-                  << ncycle << std::endl;
-      }
-      if (print_nsub && ndiag > 0 && ncycle % ndiag == 0) {
-        std::int64_t const ncells_total = pmy_pack->pmesh->nmb_total *
-                                          static_cast<std::int64_t>(nkji);
-        std::cout << "chemistry substeps at cycle " << ncycle << ": mean "
-                  << static_cast<double>(diag.nsub_total) / ncells_total
-                  << ", max " << diag.nsub_peak << std::endl;
-      }
+  if constexpr (count_nsub) {
+    // Each rank reports its own cells that reached nsub_max
+    int ncells_max = 0;
+    Kokkos::deep_copy(ncells_max, ncells_nsub_max);
+    if (ncells_max > 0) {
+      std::cout << "### WARNING in Chemistry::UpdateChemistry: " << ncells_max
+                << " cells on rank " << global_variable::my_rank
+                << " reached the maximum number of substeps at cycle "
+                << pmy_pack->pmesh->ncycle << std::endl;
+      Kokkos::deep_copy(ncells_nsub_max, 0);
     }
   }
 }

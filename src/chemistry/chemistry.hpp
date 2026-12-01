@@ -8,7 +8,6 @@
 //! \file chemistry.hpp
 //  \brief definitions for Chemistry class
 
-#include <cstdint>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -40,26 +39,6 @@ struct ChemistryTaskIDs {
   TaskID crecv;
 };
 
-//! \struct SolverDiagnostics
-//  \brief per-cycle diagnostics of the ODE solver, reduced over cells with
-//  Kokkos::Sum. The counts are summed and nsub_peak takes the maximum
-struct SolverDiagnostics {
-  std::int64_t ncells_nsub_max;  // cells that reached the maximum number of substeps
-  std::int64_t nsub_total;       // substeps summed over cells
-  std::int64_t nsub_peak;        // largest number of substeps taken by any cell
-
-  KOKKOS_INLINE_FUNCTION
-  SolverDiagnostics() : ncells_nsub_max(0), nsub_total(0), nsub_peak(0) {}
-
-  KOKKOS_INLINE_FUNCTION
-  SolverDiagnostics& operator+=(const SolverDiagnostics& src) {
-    ncells_nsub_max += src.ncells_nsub_max;
-    nsub_total += src.nsub_total;
-    nsub_peak = (src.nsub_peak > nsub_peak) ? src.nsub_peak : nsub_peak;
-    return *this;
-  }
-};
-
 //! \class Chemistry
 class Chemistry {
  public:
@@ -80,9 +59,6 @@ class Chemistry {
 
   // Mean molecular weight per hydrogen atom
   Real const mu_H;
-
-  // Print the mean and maximum number of substeps every ndiag cycles
-  bool const print_nsub;
 
   // ================
   // Member Functions
@@ -203,6 +179,10 @@ class Chemistry {
   // The beginning index of passive scalars reserved for chemisty
   int const chemistry_scalars_first_idx;
 
+  // The number of cells on this rank that reached the maximum number of
+  // substeps of the semi-implicit solver in the current update
+  Kokkos::View<int, DevMemSpace> ncells_nsub_max;
+
   // Get the correct conserved or primitive arrays array
   DvceArray5D<Real> GetU0();
   DvceArray5D<Real> GetW0();
@@ -211,14 +191,5 @@ class Chemistry {
   int ComputeChemistryScalarsStartIndex();
 };
 }  // namespace chemistry
-
-namespace Kokkos {  // the reduction identity must be defined in the Kokkos namespace
-template <>
-struct reduction_identity<chemistry::SolverDiagnostics> {
-  KOKKOS_FORCEINLINE_FUNCTION static chemistry::SolverDiagnostics sum() {
-    return chemistry::SolverDiagnostics();
-  }
-};
-}  // namespace Kokkos
 
 #endif  // CHEMISTRY_CHEMISTRY_HPP_
