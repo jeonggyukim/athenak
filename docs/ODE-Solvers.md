@@ -58,7 +58,13 @@ The semi-implicit solver splits the hydro timestep into substeps. In each subste
 
 Each substep is limited to `semi_implicit_dt_sub_frac` times the shortest of the internal-energy timescale `e/|Edot|` and the timescales `y/|f|` of the species the network lists as step-limiting. Species that relax to equilibrium within a substep are not listed; backward Euler takes them there without overshooting.
 
-Lowering `semi_implicit_dt_sub_frac` raises the number of substeps per hydro step, so raise `semi_implicit_nsub_max` with it. When a hydro step reaches `semi_implicit_nsub_max`, its last substep takes all the time that is left and can be far longer than the timescale limit, which spoils the accuracy that the smaller `semi_implicit_dt_sub_frac` was meant to give.
+Lowering `semi_implicit_dt_sub_frac` raises the number of substeps per hydro step, so raise `semi_implicit_nsub_max` with it. When a hydro step reaches `semi_implicit_nsub_max`, its last substep takes all the time that is left and can be far longer than the timescale limit, which spoils the accuracy that the smaller `semi_implicit_dt_sub_frac` was meant to give. When this happens, each rank prints how many of its cells reached the limit in that update:
+
+```
+### WARNING in Chemistry::UpdateChemistry: 64 cells on rank 0 reached the maximum number of substeps at cycle 12
+```
+
+The parameters are checked when they are read. The run stops if `semi_implicit_nsub_max` is less than 1, or if `semi_implicit_dt_sub_frac` or `semi_implicit_yfloor` is not greater than 0. A warning is printed if `semi_implicit_dt_sub_frac` is greater than 1, since substeps can then be longer than the timescales that limit them, and if `semi_implicit_nsub_max` is less than `1/semi_implicit_dt_sub_frac`, the number of substeps a cell needs when its shortest timescale equals the hydro timestep.
 
 Runtime Parameters:
 
@@ -83,7 +89,7 @@ The ODE solvers should be contained in a class that is templated on the ODE syst
   - `T& ode_system`: The ODE object to evolve
   - `Real const t_start`: The start time
   - `Real const dt`: How much time to evolve the ODEs
-- A `SolveODE()` method that evolves the system of ODEs by time `dt`
+- A `SolveODE()` method that evolves the system of ODEs by time `dt`. It may return the number of substeps it took as an `int`, as the semi-implicit solver does; the chemistry module then counts the cells that reached the solver's maximum number of substeps. Solvers whose `SolveODE()` returns `void` are not counted
 
 ### ODE System API
 
