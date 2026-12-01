@@ -10,6 +10,8 @@
 //  creation and destruction rates
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <type_traits>
@@ -168,11 +170,52 @@ class SemiImplicit {
                   << "by the energy timescale" << std::endl;
       }
     }
-    return SemiImplicitSettings{
+    SemiImplicitSettings settings{
         pin->GetOrAddReal(module, "semi_implicit_dt_sub_frac", 0.1),
         pin->GetOrAddReal(module, "semi_implicit_yfloor", 1.0e-12),
         pin->GetOrAddInteger(module, "semi_implicit_nsub_max", 100000),
         pin->GetOrAddBoolean(module, "semi_implicit_refresh_rates", true)};
+
+    // A substep is at most dt_sub_frac of the shortest timescale, so a cell whose
+    // shortest timescale is the time step needs about 1/dt_sub_frac substeps
+    Real const frac = settings.semi_implicit_dt_sub_frac;
+    if (!(frac > 0.0)) {
+      std::cout << "### FATAL ERROR in " << __FILE__ << " at line " << __LINE__
+                << std::endl
+                << "semi_implicit_dt_sub_frac = " << frac << " must be greater than 0"
+                << std::endl;
+      std::exit(EXIT_FAILURE);
+    } else if (frac > 1.0 && global_variable::my_rank == 0) {
+      std::cout << "### WARNING in " << __FILE__ << " at line " << __LINE__
+                << std::endl
+                << "semi_implicit_dt_sub_frac = " << frac << " is greater than 1; "
+                << "substeps can be longer than the shortest energy or species "
+                << "timescale" << std::endl;
+    }
+    if (!(settings.semi_implicit_yfloor > 0.0)) {
+      std::cout << "### FATAL ERROR in " << __FILE__ << " at line " << __LINE__
+                << std::endl
+                << "semi_implicit_yfloor = " << settings.semi_implicit_yfloor
+                << " must be greater than 0" << std::endl;
+      std::exit(EXIT_FAILURE);
+    }
+    int const nsub_min = static_cast<int>(std::lround(1.0 / frac));
+    if (settings.semi_implicit_nsub_max < 1) {
+      std::cout << "### FATAL ERROR in " << __FILE__ << " at line " << __LINE__
+                << std::endl
+                << "semi_implicit_nsub_max = " << settings.semi_implicit_nsub_max
+                << " must be at least 1" << std::endl;
+      std::exit(EXIT_FAILURE);
+    } else if (settings.semi_implicit_nsub_max < nsub_min &&
+               global_variable::my_rank == 0) {
+      std::cout << "### WARNING in " << __FILE__ << " at line " << __LINE__
+                << std::endl
+                << "semi_implicit_nsub_max = " << settings.semi_implicit_nsub_max
+                << " is less than 1/semi_implicit_dt_sub_frac = " << nsub_min
+                << "; cells whose shortest timescale is the time step or less "
+                << "end with a substep longer than that timescale" << std::endl;
+    }
+    return settings;
   }
 
   /// Returns the number of substeps taken. When it equals `semi_implicit_nsub_max`,
