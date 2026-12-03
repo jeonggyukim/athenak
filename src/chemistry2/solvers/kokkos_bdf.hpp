@@ -11,6 +11,7 @@
 //!        differences of it. A reference solver for converged test solutions.
 
 #include <KokkosODE_BDF.hpp>
+#include <cstdio>       // NOLINT(build/include_order)
 #include <string>       // NOLINT(build/include_order)
 #include <string_view>  // NOLINT(build/include_order)
 #include <utility>      // NOLINT(build/include_order)

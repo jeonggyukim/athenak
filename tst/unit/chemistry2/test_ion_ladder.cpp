@@ -140,7 +140,8 @@ int main(int argc, char *argv[]) {
   // ChainRates: 3 tracked stages and the higher ions
   const chemistry2::ions::IonCoefficients k[3] = {
       {1e-10, 2e-11, 0.0, 0.0}, {3e-12, 4e-13, 5e-12, 6e-13},
-      {7e-14, 8e-15, 9e-12, 1e-12}};
+      {7e-14, 8e-15, 9e-12, 1e-12}
+  };
   const Real xi_ph[3] = {1e-9, 2e-10, 3e-11};
   const chemistry2::ions::ChainCell cell{100.0, 1.0, 1e-2, 0.9, 3.15e13};
   Real up[4], dn[4];
