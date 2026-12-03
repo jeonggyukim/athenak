@@ -6,15 +6,14 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file ncr_table.hpp
-//! \brief The NCR rate table: GOW17's columns (the shared fine-structure and Ly-alpha
-//!        coefficients are read through gow17::LookupThermo), then NCR's temperature-only
+//! \brief The NCR rate table: GOW17's columns (the fine-structure, Ly-alpha and
+//!        Moseley et al. H2 cooling coefficients are shared), then NCR's temperature-only
 //!        rate coefficients and cooling factors. Same grid as the GOW17 table.
 
 #include "athena.hpp"
 #include "chemistry2/network/gow17/gow17_table.hpp"
 #include "chemistry2/network/ncr/ncr_rates.hpp"
 #include "units/units.hpp"
-#include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/util/row_table.hpp"
@@ -31,8 +30,7 @@ enum : int {
   C_L9L, C_L9H, C_L10L, C_L10H,  // log10 of the H2 collisional dissociation limits
   C_NCR_H2, C_NCR_HI,          // their critical densities [cm^-3]
   C_K1619,                     // molecular-ion recombination for x_e,mol
-  C_MOS,                       // 4 T-only factors of the Moseley et al. H2 cooling
-  C_NEB = C_MOS + 4,           // nebular T-part exp(-38585.52/T) poly / sqrt(T)
+  C_NEB,                       // nebular T-part exp(-38585.52/T) poly / sqrt(T)
   C_ALPHA_A,                   // H+ case A recombination [cm^3 s^-1]
   N_NCR_COLS
 };
@@ -60,7 +58,6 @@ inline void FillNCRRow(const Real T, Real *row) {
   row[C_NCR_H2] = Kokkos::pow(10.0, 4.845 - 1.3*lt4 + 1.62*lt4*lt4);
   row[C_NCR_HI] = Kokkos::pow(10.0, 3.0 - 0.416*lt4 - 0.327*lt4*lt4);
   row[C_K1619] = 1.0e-7*Kokkos::pow(T*1e-2, -0.5);
-  h2_moseley::TFactors(T, row + C_MOS);
   row[C_NEB] = ionized::NebularTFactor(T);
   row[C_ALPHA_A] = AlphaAHII(T);
 }

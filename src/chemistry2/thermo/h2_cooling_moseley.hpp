@@ -38,13 +38,23 @@ KOKKOS_INLINE_FUNCTION void DensityFactors(const Real n_hi, const Real n_h2, Rea
   d[3] = 0.45*x4/(1.0 + x4/N4) + 0.55*x4/(1.0 + x4/(10.0*N4));
 }
 
+//! H2 rovibrational cooling [erg s^-1 per H] from the temperature factors f0 to f3
+//! (Real, or dual::Dual for the temperature derivative); x_h2 = n(H2)/n_H
+template <class S>
+KOKKOS_INLINE_FUNCTION S CoolingFrom(const Real x_h2, const Real n_hi, const Real n_h2,
+                                     const S &f0, const S &f1, const S &f2,
+                                     const S &f3) {
+  Real d[4];
+  DensityFactors(n_hi, n_h2, d);
+  return (f0*d[0] + f1*d[1] + f2*d[2] + f3*d[3])*x_h2;
+}
+
 //! H2 rovibrational cooling [erg s^-1 per H]; x_h2 = n(H2)/n_H
 KOKKOS_INLINE_FUNCTION Real Cooling(const Real x_h2, const Real x_hi, const Real n_h,
                                     const Real T) {
-  Real f[4], d[4];
+  Real f[4];
   TFactors(T, f);
-  DensityFactors(x_hi*n_h, x_h2*n_h, d);
-  return x_h2*(f[0]*d[0] + f[1]*d[1] + f[2]*d[2] + f[3]*d[3]);
+  return CoolingFrom<Real>(x_h2, x_hi*n_h, x_h2*n_h, f[0], f[1], f[2], f[3]);
 }
 
 }  // namespace h2_moseley

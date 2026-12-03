@@ -147,7 +147,15 @@ int main(int argc, char *argv[]) {
           [](const A &a) {
             return New::CoolingCOR(a.xCO, a.xHI*a.nH, a.xH2*a.nH, a.ne, a.T, a.NCO);
           });
-  Compare(r, "CoolingH2", Draw,
+  // above 50 K; below it chemistry2 has no electron term
+  auto draw_above_50 = []() {
+    A a = Draw();
+    a.T = LogU(50.0, 1e8);
+    return a;
+  };
+  r.Expect(New::ComputeH2Cooling(49.9).Le == 0.0 && New::ComputeH2Cooling(50.0).Le > 0.0,
+           "electron H2 cooling coefficient is zero below 50 K");
+  Compare(r, "CoolingH2", draw_above_50,
           [](const A &a) {
             return Old::CoolingH2(a.xH2, a.xHI*a.nH, a.xH2*a.nH, 0.1*a.nH, 0.1*a.ne, a.ne,
                                   a.T);

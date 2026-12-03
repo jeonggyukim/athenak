@@ -13,6 +13,7 @@
 #include "athena.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/network/gow17/gow17_rates.hpp"
+#include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/thermo.hpp"
@@ -35,7 +36,9 @@ enum : int {
   C_OI_BOLTZ = C_OI + 9,
   C_H2GEFF = C_OI_BOLTZ + 3,             // geff_H, geff_H2
   C_H2COOL = C_H2GEFF + 2,               // LHI, LH2, LHe, LHplus, Le, LTE
-  C_LYA = C_H2COOL + 6,                  // fac, k01
+  C_MOS = C_H2COOL + 6,                  // 4 T-only factors of the Moseley et al. (2021)
+                                         // H2 cooling
+  C_LYA = C_MOS + 4,                     // fac, k01
   C_CIE = C_LYA + 2,                     // hot::NCOL CIE columns (Lambda_H,
                                          // Lambda_He, Lambda_metal, xe_He, xe_metal);
                                          // zero without a CIE table
@@ -101,6 +104,9 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
   const Thermo::H2CoolingCoefficients h2c(T);
   const Real h2[6] = {h2c.LHI, h2c.LH2, h2c.LHe, h2c.LHplus, h2c.Le, h2c.LTE};
   for (int i = 0; i < 6; ++i) v[C_H2COOL + i] = h2[i];
+  Real mos[4];
+  h2_moseley::TFactors(T, mos);
+  for (int i = 0; i < 4; ++i) v[C_MOS + i] = mos[i];
   const Real T4 = T/1.0e4;
   const Real fac = 5.31e-8*Kokkos::pow(T4, 0.15)/(1. + Kokkos::pow(T4/5., 0.65));
   v[C_LYA] = fac;
@@ -185,11 +191,10 @@ struct GOW17ThermoCoefficients {
   S ci_boltz[3];
   Thermo::OIRateCoefficientsT<S> oi;
   S oi_boltz[3];
-  Thermo::H2CoolingCoefficientsT<S> h2cool;
 };
 
-// the fine-structure and H2 cooling coefficients at T from the table rows s (with
-// d/dT when S is dual)
+// the fine-structure cooling coefficients at T from the table rows s (with d/dT when S
+// is dual)
 template <class S>
 KOKKOS_INLINE_FUNCTION GOW17ThermoCoefficients<S> LookupThermo(const RowTable &t,
                                                                const Slot &s,
@@ -212,12 +217,6 @@ KOKKOS_INLINE_FUNCTION GOW17ThermoCoefficients<S> LookupThermo(const RowTable &t
     c.ci_boltz[i] = at(C_CI_BOLTZ + i);
     c.oi_boltz[i] = at(C_OI_BOLTZ + i);
   }
-  c.h2cool.LHI = at(C_H2COOL);
-  c.h2cool.LH2 = at(C_H2COOL + 1);
-  c.h2cool.LHe = at(C_H2COOL + 2);
-  c.h2cool.LHplus = at(C_H2COOL + 3);
-  c.h2cool.Le = at(C_H2COOL + 4);
-  c.h2cool.LTE = at(C_H2COOL + 5);
   return c;
 }
 
