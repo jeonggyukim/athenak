@@ -10,6 +10,8 @@
 //!        network that keeps H2 cooling out of the hot-gas blend adds the value to its
 //!        hydrogen sum itself.
 
+#include <type_traits>
+
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/terms/term_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
@@ -61,6 +63,7 @@ struct H2Moseley {
 };
 
 //! Cooling by collisional dissociation of H2 [erg s^-1 per H]; reads CollisionalState
+//! (atomic_terms.hpp)
 struct H2CollDiss {
   static constexpr int NCOL = 0;
   static constexpr Kind KIND = Kind::COOLING_OTHER;
@@ -68,6 +71,7 @@ struct H2CollDiss {
   KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
   template <class S, class St>
   KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    static_assert(std::is_same_v<decltype(st.k_h2_h), S>, "CollisionalState<S>");
     return Thermo::CoolingH2diss(st.x_hi, st.x_h2, st.k_h2_h, st.k_h2_h2);
   }
 };

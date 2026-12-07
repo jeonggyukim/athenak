@@ -544,7 +544,9 @@ struct GOW17Network {
         }
       }
       S k_he_e = r.k2[gow17::I2_HE_E];
-      if constexpr (DERIV) k_he_e.d = n_h*col(gow17::C_K2 + gow17::I2_HE_E).d;
+      if constexpr (DERIV) {
+        if (c.s.he_coll_ion) k_he_e.d = n_h*col(gow17::C_K2 + gow17::I2_HE_E).d;
+      }
       const terms::CollisionalState<S> cs{g.h, y[IH2], g.e, g.he, k_h2_h, k_h2_h2,
                                           k_h_e, k_he_e, c.s.chi_he_erg};
       cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;

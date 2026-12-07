@@ -6,8 +6,9 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file atomic_terms.hpp
-//! \brief Fine-structure cooling terms for TermList, read at the table slot the
-//!        chemical network passes (GOW17: the capped temperature).
+//! \brief Atomic cooling terms for TermList: fine-structure lines (read at the table
+//!        slot the chemical network passes; GOW17: the capped temperature),
+//!        Lyman-alpha, and collisional ionization of H I and He I.
 
 #include <type_traits>
 
