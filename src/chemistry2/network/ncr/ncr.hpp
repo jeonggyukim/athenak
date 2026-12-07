@@ -633,9 +633,10 @@ struct NCRNetwork {
       other += Thermo::CoolingCOR(sub.x_co, n_hi, n_h2, n_e, Ts, n_co_eff);
     }
     if (c.s.nebular && T < c.s.temp_hot1) {  // nebular lines
-      const S l = dual::log(Ts*1e-4);
-      const S f_red = 1.0/(1.0 + 0.12*dual::pow(x_e*n_h*1e-2, 0.38 - 0.12*l));
-      other += col(ncr::C_NEB)*f_red*(3.677602203699553e-21*c.s.zg*x_hii*x_e*n_h);
+      other += terms::TermList<terms::NebularLines>::Sum<S>(
+                   terms::NebularState<S>{Ts, n_h, x_e, x_hii, c.s.zg}, tab, s_t, dw,
+                   ncr::C_NEB)
+                   .cooling_other;
     }
     const terms::DustState<S> ds{Ts, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
                                  c.s.alpha_gd};

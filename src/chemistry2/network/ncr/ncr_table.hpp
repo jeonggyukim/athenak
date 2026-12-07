@@ -58,7 +58,7 @@ inline void FillNCRRow(const Real T, Real *row) {
   row[C_NCR_H2] = Kokkos::pow(10.0, 4.845 - 1.3*lt4 + 1.62*lt4*lt4);
   row[C_NCR_HI] = Kokkos::pow(10.0, 3.0 - 0.416*lt4 - 0.327*lt4*lt4);
   row[C_K1619] = 1.0e-7*Kokkos::pow(T*1e-2, -0.5);
-  row[C_NEB] = ionized::NebularTFactor(T);
+  terms::TermList<terms::NebularLines>::Columns(T, 0, &row[C_NEB]);
   row[C_ALPHA_A] = AlphaAHII(T);
 }
 

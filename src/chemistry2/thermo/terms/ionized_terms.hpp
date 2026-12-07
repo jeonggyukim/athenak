@@ -8,6 +8,8 @@
 //! \file ionized_terms.hpp
 //! \brief Cooling terms of ionized gas for TermList
 
+#include <type_traits>
+
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/terms/term_list.hpp"
 
@@ -50,6 +52,31 @@ struct HIIRecombination {
   template <class S, class St>
   KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
     return v.At<S>(0)*(st.n_h*st.x_e*st.x_hii);
+  }
+};
+
+//! State read by the nebular term; T carries d/dT when S is dual
+template <class S>
+struct NebularState {
+  S T;  // [K]
+  Real n_h, x_e, x_hii;
+  Real zg;  // gas-phase metallicity relative to solar
+};
+
+//! Nebular metal-line cooling of photoionized gas (Kim et al. 2023) [erg s^-1 per H]
+struct NebularLines {
+  static constexpr int NCOL = 1;  // exp(-38585.52/T) poly(ln T4)/sqrt(T)
+  static constexpr Kind KIND = Kind::COOLING_OTHER;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real T, const Ctx &, Real *c) {
+    c[0] = ionized::NebularTFactor(T);
+  }
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
+    static_assert(std::is_same_v<decltype(st.T), S>, "NebularState<S> must match S");
+    const S l = dual::log(st.T*1e-4);
+    const S f_red = 1.0/(1.0 + 0.12*dual::pow(st.x_e*st.n_h*1e-2, 0.38 - 0.12*l));
+    return v.At<S>(0)*f_red*(3.677602203699553e-21*st.zg*st.x_hii*st.x_e*st.n_h);
   }
 };
 
