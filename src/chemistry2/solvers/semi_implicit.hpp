@@ -216,8 +216,11 @@ class SemiImplicit {
       Real c0[NSPEC], d0[NSPEC];  // NOLINT(runtime/arrays)
       AllRates(y, e, cell, sub, c0, d0, std::make_integer_sequence<int, NSPEC>{});
       Real h = first ? ChooseStep(s, y, e, cell, sub, edot, t_left,
-                                     typename Network::StepLimitingSpecies{})
-                        : h_next;
+                                  typename Network::StepLimitingSpecies{})
+                     : h_next;
+      // the energy limit holds in every substep: the estimate is zero when net heating
+      // clamps dedot_de to 0
+      if (e > 0.0) h = Kokkos::fmin(h, s.dt_sub_frac*e/(Kokkos::fabs(edot) + SMALL));
       h = Kokkos::fmin(h, t_left);
       if (n >= s.nsub_max - 1) h = t_left;
 
@@ -230,12 +233,16 @@ class SemiImplicit {
       // error estimate
       Real r = 0.5*Kokkos::fabs(e - e0 - h*edot)/(1.0 - h*dedot_de)/
                (s.rtol*Kokkos::fmax(e0, e) + SMALL);
+      bool finite = Kokkos::isfinite(e);
       for (int k = 0; k < NSPEC; k++) {
+        finite = finite && Kokkos::isfinite(y[k]);
+        // species without rates here (closed by budgets or charge) are not estimated
+        if (c0[k] == 0.0 && d0[k] == 0.0) continue;
         const Real est = 0.5*Kokkos::fabs(y[k] - y0[k] - h*(c0[k] - d0[k]*y0[k]))/
                          (1.0 + h*d0[k]);
         r = Kokkos::fmax(r, est/(s.atol + s.rtol*Kokkos::fmax(y0[k], y[k])));
       }
-      if (!(r == r)) r = 1.0e10;  // NaN
+      if (!finite || !Kokkos::isfinite(r)) r = 1.0e10;
       const Real fac = Kokkos::fmin(4.0, Kokkos::fmax(0.2, 0.9/Kokkos::sqrt(r + SMALL)));
       first = false;
       if (r > 1.0 && n_reject < 4 && n < s.nsub_max - 1) {
