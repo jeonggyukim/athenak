@@ -601,8 +601,6 @@ struct NCRNetwork {
     const Real n_hi = n_h*x_hi, n_h2 = n_h*x_h2, n_e = n_h*x_e;
     const Real k_ph_h2 = c.xi_diss_h2;
     // heating
-    const Thermo::H2GeffRateCoefficientsT<S> geff{col(gow17::C_H2GEFF),
-                                                  col(gow17::C_H2GEFF + 1)};
     S kgr_n = sub.kgr*n_h;
     if constexpr (DERIV) {
       if (c.s.kgr_h2_t && T < c.s.temp_hot1) {
@@ -616,8 +614,9 @@ struct NCRNetwork {
         terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
     heating += terms::TermList<terms::PEHeating>::Sum<S>(
                    terms::PEState<S>{c.chi, c.s.zd, Ts, n_e}).heating;
-    heating += Thermo::HeatingH2grFrom(x_hi, x_h2, n_h, kgr_n, k_ph_h2, geff);
-    heating += Thermo::HeatingH2pumpFrom(x_hi, x_h2, n_h, k_ph_h2, geff);
+    heating += terms::TermList<terms::H2FormPumpHeating>::Sum<S>(
+                   terms::H2HeatState<S>{x_hi, x_h2, n_h, kgr_n, k_ph_h2}, tab, s_t, dw,
+                   gow17::C_H2GEFF).heating;
     // cooling: fine-structure lines from GOW17's columns
     // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (HotBlend)
     const terms::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,

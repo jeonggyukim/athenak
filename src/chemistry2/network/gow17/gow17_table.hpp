@@ -17,6 +17,7 @@
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/terms/atomic_terms.hpp"
+#include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/row_table.hpp"
@@ -83,9 +84,7 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
     v[C_GR_TEXP + s] = tr.gr_texp[s];
   }
   terms::FineStructure::Columns(T, 0, &v[C_CII]);
-  const Thermo::H2GeffRateCoefficients geff(T);
-  v[C_H2GEFF] = geff.geff_H;
-  v[C_H2GEFF + 1] = geff.geff_H2;
+  terms::TermList<terms::H2FormPumpHeating>::Columns(T, 0, &v[C_H2GEFF]);
   const Thermo::H2CoolingCoefficients h2c(T);
   const Real h2[6] = {h2c.LHI, h2c.LH2, h2c.LHe, h2c.LHplus, h2c.Le, h2c.LTE};
   for (int i = 0; i < 6; ++i) v[C_H2COOL + i] = h2[i];

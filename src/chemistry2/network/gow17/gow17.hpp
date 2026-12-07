@@ -473,8 +473,6 @@ struct GOW17Network {
     auto col = [&](const int k) { return RowCoef<S>(tab, s_t, dw_t, k); };
     S heating = 0.0;
     if (T <= c.s.t_max_heating) {
-      const Thermo::H2GeffRateCoefficientsT<S> geff{col(gow17::C_H2GEFF),
-                                                    col(gow17::C_H2GEFF + 1)};
       S kgr = r.kgr[gow17::IGR_H2];
       if constexpr (DERIV) {
         if (T <= c.s.t_max_rates) {
@@ -488,8 +486,9 @@ struct GOW17Network {
           terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
       heating += terms::TermList<terms::PEHeating>::Sum<S>(
                      terms::PEState<S>{c.g0, c.s.zd, Ts, n_h*g.e}).heating;
-      heating += Thermo::HeatingH2grFrom(g.h, y[IH2], n_h, kgr, k_h2_photo, geff);
-      heating += Thermo::HeatingH2pumpFrom(g.h, y[IH2], n_h, k_h2_photo, geff);
+      heating += terms::TermList<terms::H2FormPumpHeating>::Sum<S>(
+                     terms::H2HeatState<S>{g.h, y[IH2], n_h, kgr, k_h2_photo}, tab, s_t,
+                     dw_t, gow17::C_H2GEFF).heating;
     }
     S cooling = 0.0, cooling_h = 0.0;
     if (T >= c.s.t_min_cooling) {

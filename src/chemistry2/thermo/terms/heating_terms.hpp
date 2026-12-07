@@ -67,6 +67,34 @@ struct PEHeating {
   }
 };
 
+//! State read by the H2 formation and pumping heating term; kgr carries its own d/dT
+//! when S is dual
+template <class S>
+struct H2HeatState {
+  Real x_hi, x_h2, n_h;
+  S kgr;         // grain-surface H2 formation rate coefficient times n_H [s^-1]
+  Real k_ph_h2;  // H2 photodissociation rate [s^-1]
+};
+
+//! Heating by H2 formation on grains and by UV pumping of H2 [erg s^-1 per H]. The two
+//! share the critical-density columns geff_H, geff_H2.
+struct H2FormPumpHeating {
+  static constexpr int NCOL = 2;
+  static constexpr Kind KIND = Kind::HEATING;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real T, const Ctx &, Real *c) {
+    const Thermo::H2GeffRateCoefficients geff(T);
+    c[0] = geff.geff_H;
+    c[1] = geff.geff_H2;
+  }
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
+    const Thermo::H2GeffRateCoefficientsT<S> geff{v.At<S>(0), v.At<S>(1)};
+    return Thermo::HeatingH2grFrom(st.x_hi, st.x_h2, st.n_h, st.kgr, st.k_ph_h2, geff) +
+           Thermo::HeatingH2pumpFrom(st.x_hi, st.x_h2, st.n_h, st.k_ph_h2, geff);
+  }
+};
+
 }  // namespace terms
 }  // namespace chemistry2
 
