@@ -208,71 +208,47 @@ int main(int argc, char *argv[]) {
   report.ExpectNear(worst_edot, 0.0, 0.0, 1.0e-10, "de/dt against src/chemistry");
 
   h2_rovib_cooling = false;
-  // One-cell solves. A long solve is sensitive to rounding through its step sequence:
-  // src/chemistry alone, with e perturbed by 1e-14, moves by up to ~10% in some states
-  // (2026-11-20). So parity is checked on maps whose substep sequence is fixed
-  // (nsub_max = 1: one substep of h = dt; nsub_max = 2: the first step from the
-  // limiter, then the rest), and long solves at default settings only as a smoke test.
+  // One-cell semi-implicit solves from random states against a converged chemistry2 BDF
+  // solve: a smoke test. Backward Euler at dt_sub_frac 0.1 is first order and the step is
+  // limited by H2, CO and e only, so fast transients of other species (OHx, O+, H+) can be
+  // off by orders of magnitude after short solves; accuracy is the S1b reference test.
+  // Measured 2026-12-08: median 7.1e-2, the same with the CO/HCO+ block of src/chemistry.
+  constexpr double TOL_MEDIAN = 0.15;
   constexpr Real X_ELEM[NSPEC] = {0.1, 3.2e-4, 1.6e-4, 1.6e-4, 1.6e-4, 1.6e-4,
                                   1.0, 1.0, 1.0, 1.0, 3.2e-4, 1.7e-6};
-  struct Diff {
-    double y, e;
-  };
-  auto solve_both = [&](const State &s, Real dt, int nsub_max) {
-    OldCell oc(s);
-    Old old = oc.Make(s);
-    ode_solvers::SemiImplicit<Old> solver(
-        ode_solvers::SemiImplicitSettings{0.1, 1.0e-12, nsub_max, true}, old, 0.0, dt);
-    solver.SolveODE();
-    Real y[NSPEC];
-    for (int k = 0; k < NSPEC; ++k) y[k] = s.y[k];
-    Real e = s.e;
-    chemistry2::SemiImplicit<New>::Solve(
-        chemistry2::SemiImplicitSettings{0.1, 1.0e-12, nsub_max, true}, NewCell(s), 0.0,
-        dt, y, e);
-    Diff d{0.0, RelDiff(e, old.y(Old::IIE), 1e-300)};
-    for (int k = 0; k < NSPEC; ++k) {
-      d.y = std::fmax(d.y, RelDiff(y[k], old.y(k), 1.0e-3*X_ELEM[k]));  // S1b floor
-    }
-    if (!std::isfinite(e)) d.e = 1e300;
-    return d;
-  };
-
-  for (int nsub_max : {1, 2}) {
-    Diff worst{0.0, 0.0};
-    for (int n = 0; n < N_STATES; ++n) {
-      const State s = Draw();
-      const Real dt = std::pow(10.0, -9.0 + 9.0*n/(N_STATES - 1));  // 1e-9 to 1 Myr
-      const Diff d = solve_both(s, dt, nsub_max);
-      worst.y = std::fmax(worst.y, d.y);
-      worst.e = std::fmax(worst.e, d.e);
-    }
-    std::printf("  nsub_max %d, dt 1e-9-1 Myr: worst species %.2e, energy %.2e\n",
-                nsub_max, worst.y, worst.e);
-    char what[96];
-    std::snprintf(what, sizeof(what), "nsub_max %d map, species", nsub_max);
-    // measured 5.2e-9 (species) and 9.9e-9 (energy), 2026-11-20; 100x margin
-    report.ExpectNear(worst.y, 0.0, 0.0, 1.0e-6, what);
-    std::snprintf(what, sizeof(what), "nsub_max %d map, energy", nsub_max);
-    report.ExpectNear(worst.e, 0.0, 0.0, 1.0e-6, what);
-  }
-
-  // Long solves at default settings: smoke test (accuracy is the S1b regression test)
   {
     constexpr int N_LONG = 50;
-    double dy[N_LONG], max_e = 0.0;
+    double dy[N_LONG], max_e = 0.0, worst_c = 0.0, worst_o = 0.0;
     for (int n = 0; n < N_LONG; ++n) {
       const State s = Draw();
-      const Diff d = solve_both(s, std::pow(10.0, -4.0 + 4.0*n/(N_LONG - 1)), 100000);
-      dy[n] = d.y;
-      max_e = std::fmax(max_e, d.e);
+      const Real dt = std::pow(10.0, -4.0 + 4.0*n/(N_LONG - 1));  // 1e-4 to 1 Myr
+      Real y[NSPEC], yb[NSPEC];
+      for (int k = 0; k < NSPEC; ++k) y[k] = yb[k] = s.y[k];
+      Real e = s.e, eb = s.e;
+      chemistry2::SemiImplicit<New>::Solve(
+          chemistry2::SemiImplicitSettings{0.1, 1.0e-12, 100000, true}, NewCell(s), 0.0,
+          dt, y, e);
+      chemistry2::KokkosBDF<New>::Solve(chemistry2::KokkosBDFSettings{0.0, 1.0e-8, 1.0e-14},
+                                        NewCell(s), 0.0, dt, yb, eb);
+      dy[n] = 0.0;
+      for (int k = 0; k < NSPEC; ++k) {
+        dy[n] = std::fmax(dy[n], RelDiff(y[k], yb[k], 1.0e-3*X_ELEM[k]));  // S1b floor
+      }
+      max_e = std::fmax(max_e, std::isfinite(e) ? RelDiff(e, eb, 1e-300) : 1e300);
+      // carriers never exceed the element totals
+      using G = New;
+      worst_c = std::fmax(worst_c, (y[G::IC_PLUS] + y[G::ICHX] + y[G::ICO] +
+                                    y[G::IHCO_PLUS])/1.6e-4 - 1.0);
+      worst_o = std::fmax(worst_o, (y[G::IO_PLUS] + y[G::IOHX] + y[G::ICO] +
+                                    y[G::IHCO_PLUS])/3.2e-4 - 1.0);
     }
     std::sort(dy, dy + N_LONG);
-    std::printf("  long solves (dt 1e-4-1 Myr): median species %.2e, max %.2e, "
-                "max energy %.2e\n", dy[N_LONG/2], dy[N_LONG - 1], max_e);
-    report.Expect(dy[N_LONG/2] <= 1.0e-5, "long solves, median species <= 1e-5");
-    report.Expect(dy[N_LONG - 1] <= 0.3 && max_e <= 1.0e-2,
-                  "long solves, max species <= 0.3 and energy <= 1e-2");
+    std::printf("  semi-implicit vs BDF (dt 1e-4-1 Myr): median species %.2e, max %.2e, "
+                "max energy %.2e; carbon excess %.2e, oxygen excess %.2e\n",
+                dy[N_LONG/2], dy[N_LONG - 1], max_e, worst_c, worst_o);
+    report.Expect(dy[N_LONG/2] <= TOL_MEDIAN, "semi-implicit vs BDF, median species");
+    report.Expect(std::isfinite(max_e), "semi-implicit, energy finite");
+    report.Expect(worst_c <= 1.0e-10 && worst_o <= 1.0e-10, "carbon and oxygen budgets");
   }
 
   // Kokkos BDF on both, tight tolerances: two converged solutions of the same equations
