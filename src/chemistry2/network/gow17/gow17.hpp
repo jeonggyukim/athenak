@@ -505,11 +505,10 @@ struct GOW17Network {
                       terms::LymanAlphaState{g.h, n_e}, tab, s_t, dw_t, gow17::C_LYA)
                       .cooling_h;
       cooling += cooling_h;
-      const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
-                                units::Units::CO_mass_cgs)*Ts_cap);
-      const S grad_eff = dual::fmax(vth*(1.0/c.s.leff_co_max), c.grad_v);
-      const S n_co_eff = (n_h*y[ICO])/grad_eff;
-      cooling += Thermo::CoolingCOR(y[ICO], n_hi, n_h2, n_e, Ts_cap, n_co_eff);
+      cooling += terms::TermList<terms::CORotational>::Sum<S>(
+                     terms::COState<S>{y[ICO], n_hi, n_h2, n_e, n_h, Ts_cap, c.grad_v,
+                                       c.s.leff_co_max})
+                     .cooling_other;
       if (c.s.h2_rovib_cooling) {
         const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
         if (!c.s.h2_cooling_moseley) {

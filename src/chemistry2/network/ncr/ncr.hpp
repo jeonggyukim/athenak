@@ -627,11 +627,10 @@ struct NCRNetwork {
     S other =
         terms::FineStructure::Sum<S>(fs, tab, s_t, dw, gow17::C_CII).cooling_other;
     if (sub.x_co > 0.0) {
-      const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
-                                units::Units::CO_mass_cgs)*Ts);
-      const S grad_eff = dual::fmax(vth*(1.0/c.s.leff_co_max), c.grad_v);
-      const S n_co_eff = (n_h*sub.x_co)/grad_eff;
-      other += Thermo::CoolingCOR(sub.x_co, n_hi, n_h2, n_e, Ts, n_co_eff);
+      other += terms::TermList<terms::CORotational>::Sum<S>(
+                   terms::COState<S>{sub.x_co, n_hi, n_h2, n_e, n_h, Ts, c.grad_v,
+                                     c.s.leff_co_max})
+                   .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {  // nebular lines
       other += terms::TermList<terms::NebularLines>::Sum<S>(

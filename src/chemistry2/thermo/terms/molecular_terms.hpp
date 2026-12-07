@@ -15,6 +15,7 @@
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/terms/term_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
+#include "units/units.hpp"
 
 namespace chemistry2 {
 namespace terms {
@@ -73,6 +74,33 @@ struct H2CollDiss {
   KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
     static_assert(std::is_same_v<decltype(st.k_h2_h), S>, "CollisionalState<S>");
     return Thermo::CoolingH2diss(st.x_hi, st.x_h2, st.k_h2_h, st.k_h2_h2);
+  }
+};
+
+//! State read by the CO term; T carries d/dT when S is dual
+template <class S>
+struct COState {
+  Real x_co, n_hi, n_h2, n_e, n_h;  // densities [cm^-3]
+  S T;                              // [K]
+  Real grad_v;                      // velocity gradient [s^-1]
+  Real leff_co_max;                 // largest effective length [cm]
+};
+
+//! CO rotational cooling of Omukai et al. (2010) with the LVG column
+//! n_CO/max(v_th/L_max, |grad v|) [erg s^-1 per H]
+struct CORotational {
+  static constexpr int NCOL = 0;
+  static constexpr Kind KIND = Kind::COOLING_OTHER;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    static_assert(std::is_same_v<decltype(st.T), S>, "COState<S>");
+    const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
+                              units::Units::CO_mass_cgs)*st.T);
+    const S grad_eff = dual::fmax(vth*(1.0/st.leff_co_max), st.grad_v);
+    const S n_co_eff = (st.n_h*st.x_co)/grad_eff;
+    return Thermo::CoolingCOR(st.x_co, st.n_hi, st.n_h2, st.n_e, st.T, n_co_eff);
   }
 };
 
