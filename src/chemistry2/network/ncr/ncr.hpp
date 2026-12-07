@@ -15,7 +15,7 @@
 //!   free-electron update with the new abundances. The substep is limited by the
 //!   absolute rates of change of x_H2 and x_H+, as in Tigris. Heating and cooling use
 //!   the terms shared with GOW17 (thermo.hpp) and the NCR terms (ionized.hpp,
-//!   h2_cooling_moseley.hpp); above temp_hot0 they hand over to the CIE table
+//!   H2Rovibrational, Moseley or Glover by NCR_H2_cooling); above temp_hot0 they hand over to the CIE table
 //!   (hot_gas.hpp).
 
 #include <array>
@@ -520,28 +520,18 @@ struct NCRNetwork {
     cooling += Thermo::CoolingHIion(x_hi, x_e, sub.k_coll_hi*n_h);
     // hot gas: blend toward the CIE helium and metal (and optionally hydrogen) cooling
     if (T > c.s.temp_hot0) {
-      Real lam = 0.0;
+      Real cie = 0.0;
       if (c.s.cie.n > 0) {
         Real v[hot::NCOL];
         c.s.cie.Eval(T, v);
-        lam = v[hot::LAMBDA_HE] + c.s.zg*v[hot::LAMBDA_METAL];
+        cie = hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE], v[hot::LAMBDA_METAL]);
         if (c.s.cool_hyd_cie) HotHydrogen<Real>(T, n_h*v[hot::LAMBDA_H], c, &cooling);
       }
-      HotBlend<Real>(T, n_h*lam, c, &heating, &other);
+      hot::Blend<Real>(T, c.s.temp_hot0, c.s.temp_hot1, cie, &heating, &other);
     }
     return HeatCool{heating, cooling + other};
   }
 
-  //! Above temp_hot0: heating and the non-hydrogen cold-gas cooling times 1 - w, plus
-  //! w times the CIE helium and metal cooling cie [erg s^-1 per H]
-  template <class S>
-  KOKKOS_INLINE_FUNCTION static void HotBlend(const S &T, const S &cie, const Cell &c,
-                                              S *heating, S *other) {
-    if (dual::Value(T) <= c.s.temp_hot0) return;
-    const S w = hot::Weight<S>(T, c.s.temp_hot0, c.s.temp_hot1);
-    *heating *= 1.0 - w;
-    *other = (1.0 - w)*(*other) + w*cie;
-  }
 
   //! Above temp_hot0: the hydrogen cooling times 1 - w plus w times the CIE hydrogen
   //! cooling cie [erg s^-1 per H]
@@ -626,7 +616,7 @@ struct NCRNetwork {
                    terms::H2HeatState<S>{x_hi, x_h2, n_h, kgr_n, k_ph_h2}, tab, s_t, dw,
                    gow17::C_H2GEFF).heating;
     // cooling: fine-structure lines from GOW17's columns
-    // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (HotBlend)
+    // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (hot::Blend)
     const terms::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,
                                        n_h2,      n_e,      true};
     S other =
@@ -686,12 +676,12 @@ struct NCRNetwork {
     cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
     cooling += terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
     if (T > c.s.temp_hot0) {
-      const S cie = n_h*(col(gow17::C_CIE + hot::LAMBDA_HE) +
-                         c.s.zg*col(gow17::C_CIE + hot::LAMBDA_METAL));
+      const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
+                                         col(gow17::C_CIE + hot::LAMBDA_METAL));
       if (c.s.cool_hyd_cie) {
         HotHydrogen<S>(Ts, n_h*col(gow17::C_CIE + hot::LAMBDA_H), c, &cooling);
       }
-      HotBlend<S>(Ts, cie, c, &heating, &other);
+      hot::Blend<S>(Ts, c.s.temp_hot0, c.s.temp_hot1, cie, &heating, &other);
     }
     return HeatCoolT<S>{heating, cooling + other};
   }

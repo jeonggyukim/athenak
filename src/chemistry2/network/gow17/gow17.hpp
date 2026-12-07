@@ -104,7 +104,7 @@ struct GOW17Network {
     // parity with src/chemistry
     bool hii_cooling = false;
     // H2 rovibrational cooling: Moseley et al. (2021), zero above temp_hot1, as NCR; or
-    // the fits of src/chemistry (Glover 2015), for parity with it
+    // the Glover & Abel (2008) fits of src/chemistry, for parity with it
     terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;
   };
 
@@ -385,22 +385,22 @@ struct GOW17Network {
     if (c.s.hot && T > c.s.temp_hot0) {
       Real v[hot::NCOL];
       CIEAt(c, T, v);
-      HotBlend<Real>(T, n_h*(v[hot::LAMBDA_HE] + c.s.zg*v[hot::LAMBDA_METAL]), c,
+      HotBlend<Real>(T, hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE],
+                                                v[hot::LAMBDA_METAL]), c,
                      cooling_h, &heating, &cooling);
     }
     return HeatCool{heating, cooling};
   }
 
-  //! Above temp_hot0 (Tigris form, smootherstep weight w): heating and the cooling
-  //! other than hydrogen's (cooling_h: Ly-alpha, H I collisional ionization) times
-  //! 1 - w, plus w times the CIE helium and metal cooling cie [erg s^-1 per H]
+  //! Above temp_hot0: hot::Blend on the cooling other than hydrogen's (cooling_h:
+  //! Ly-alpha, H I collisional ionization)
   template <class S>
   KOKKOS_INLINE_FUNCTION static void HotBlend(const S &T, const S &cie, const Cell &c,
                                               const S &cooling_h, S *heating,
                                               S *cooling) {
-    const S w = hot::Weight<S>(T, c.s.temp_hot0, c.s.temp_hot1);
-    *heating *= 1.0 - w;
-    *cooling = cooling_h + (1.0 - w)*(*cooling - cooling_h) + w*cie;
+    S other = *cooling - cooling_h;
+    hot::Blend<S>(T, c.s.temp_hot0, c.s.temp_hot1, cie, heating, &other);
+    *cooling = cooling_h + other;
   }
 
   //! edot in code units, and d(edot)/de at fixed species, from one dual-number pass
@@ -559,8 +559,8 @@ struct GOW17Network {
       }
     }
     if (c.s.hot && T > c.s.temp_hot0) {
-      const S cie = n_h*(col(gow17::C_CIE + hot::LAMBDA_HE) +
-                         c.s.zg*col(gow17::C_CIE + hot::LAMBDA_METAL));
+      const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
+                                         col(gow17::C_CIE + hot::LAMBDA_METAL));
       HotBlend<S>(Ts, cie, c, cooling_h, &heating, &cooling);
     }
     return HeatCoolT<S>{heating, cooling};

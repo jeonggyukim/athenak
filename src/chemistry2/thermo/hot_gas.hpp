@@ -49,6 +49,24 @@ KOKKOS_INLINE_FUNCTION S Weight(const S &T, const Real t0, const Real t1) {
   return s*s*s*(s*(6.0*s - 15.0) + 10.0);
 }
 
+//! CIE helium and metal cooling n_H (Lambda_He + Z_g Lambda_metal) [erg s^-1 per H]
+template <class S>
+KOKKOS_INLINE_FUNCTION S MetalCooling(const Real n_h, const Real zg, const S &lam_he,
+                                      const S &lam_metal) {
+  return n_h*(lam_he + zg*lam_metal);
+}
+
+//! Above t0: heating and the non-hydrogen cold-gas cooling `other` times 1 - w, plus
+//! w times the CIE cooling cie [erg s^-1 per H]
+template <class S>
+KOKKOS_INLINE_FUNCTION void Blend(const S &T, const Real t0, const Real t1, const S &cie,
+                                  S *heating, S *other) {
+  if (dual::Value(T) <= t0) return;
+  const S w = Weight<S>(T, t0, t1);
+  *heating *= 1.0 - w;
+  *other = (1.0 - w)*(*other) + w*cie;
+}
+
 //! The table on the host: ln of the NCOL columns, uniform in log10 T
 struct CIESource {
   std::vector<std::array<Real, NCOL>> ln;
