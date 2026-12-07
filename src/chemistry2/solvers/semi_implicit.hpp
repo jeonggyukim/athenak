@@ -102,7 +102,11 @@ class SemiImplicit {
     } else {
       if (q.fixed_t) Kokkos::abort("chemistry2: fixed_t needs Network::Energy");
     }
-    SemiImplicitSettings s_any = s;
+    // the equilibrium does not depend on dt_sub_frac: the step limiter, where used,
+    // runs at the default 0.1
+    SemiImplicitSettings s_lim = s;
+    s_lim.dt_sub_frac = 0.1;
+    SemiImplicitSettings s_any = s_lim;
     s_any.nsub_max = 1;
     Real dt_cap = q.dt_max, f_prev = 0.0;
     Real d_prev[NSPEC + 1] = {};  // NOLINT(runtime/arrays)
@@ -117,7 +121,7 @@ class SemiImplicit {
       // the path to equilibrium need not be accurate: in the fast phase the first
       // substep comes from the step limiter, every later one takes all of dt_cap
       // (nsub_max = 1)
-      const Real h = TakeSubstep((n == 0 || !fast) ? s : s_any, cell, dt_cap, 0, y, e,
+      const Real h = TakeSubstep((n == 0 || !fast) ? s_lim : s_any, cell, dt_cap, 0, y, e,
                                  q.fixed_t);
       if (n == 0) dt_cap = Kokkos::fmin(4.0*h, q.dt_max);
       if constexpr (HasEnergy<Network>::value) {
