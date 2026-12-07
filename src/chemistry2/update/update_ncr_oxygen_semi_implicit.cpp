@@ -7,7 +7,7 @@
 //! \brief Instantiation of the chemistry2 cell loop for NCR with the oxygen ladder
 //!        (O+, O++) and the semi-implicit solver.
 
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {

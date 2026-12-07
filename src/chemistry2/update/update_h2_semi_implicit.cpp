@@ -5,9 +5,10 @@
 //========================================================================================
 //! \file update_h2_semi_implicit.cpp
 //! \brief Instantiation of the chemistry2 cell loop for H2 with the semi-implicit solver.
-//!        One file per registered pair, so the pairs compile in parallel.
+//!        One file per pair of the network-solver table, so the pairs compile in
+//!        parallel.
 
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {

@@ -79,7 +79,7 @@ const typename Net::Settings &SettingsOf(const NetworkSettings &s) {
 template <class Pair>
 void Chemistry2::Update(const Real t, const Real dt) {
   using Net = typename Pair::Network;
-  using Solver = typename Pair::Integrator;
+  using Solver = typename Pair::Solver;
   constexpr int NSPEC = Net::NSPEC;
 
   // copy everything the kernel needs into locals (captured by value on the device)
@@ -127,7 +127,7 @@ void Chemistry2::Update(const Real t, const Real dt) {
 template <class Pair>
 EquilibriumStats Chemistry2::EquilibrateCells(const EquilibriumSettings &q) {
   using Net = typename Pair::Network;
-  using Solver = typename Pair::Integrator;
+  using Solver = typename Pair::Solver;
   constexpr int NSPEC = Net::NSPEC;
 
   const auto w0 = is_mhd_ ? pmy_pack_->pmhd->w0 : pmy_pack_->phydro->w0;

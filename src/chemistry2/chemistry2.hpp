@@ -103,7 +103,7 @@ class Chemistry2 {
   const int nscalars_;      // number of species (passive scalars) of the network
   const int first_scalar_;  // index of the first species in w0/u0
   const Real mu_h_;         // mean mass per H nucleus [m_H]
-  const int active_;  // index of the (network, solver) pair in the registry
+  const int active_;  // row of the (network, solver) pair in NetworkSolverTable
   const UnitFactors units_;  // code units <-> cgs, n_H per code density
   const SemiImplicitSettings semi_implicit_;
   const KokkosBDFSettings kokkos_bdf_;

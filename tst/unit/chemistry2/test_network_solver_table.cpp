@@ -3,8 +3,8 @@
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file test_registry.cpp
-//! \brief The (network, solver) registry, the unit factors and the constant input source.
+//! \file test_network_solver_table.cpp
+//! \brief The network-solver table, the unit factors and the constant input source.
 
 #include <string>
 #include <type_traits>
@@ -12,28 +12,31 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/util/code_units.hpp"
 
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
 
-  // Registry
-  report.Expect(chemistry2::Find("H2", "semi_implicit") == 0, "Find H2 + semi_implicit");
-  report.Expect(chemistry2::Find("H2", "kokkos_BDF") == -1, "unknown solver gives -1");
-  report.Expect(chemistry2::Find("GOW17", "semi_implicit") == 1,
+  // network-solver table
+  report.Expect(chemistry2::FindPair("H2", "semi_implicit") == 0,
+                "Find H2 + semi_implicit");
+  report.Expect(chemistry2::FindPair("H2", "kokkos_BDF") == -1,
+                "unknown solver gives -1");
+  report.Expect(chemistry2::FindPair("GOW17", "semi_implicit") == 1,
                 "Find GOW17 + semi_implicit");
-  report.Expect(chemistry2::Find("NCR", "semi_implicit") == 4,
+  report.Expect(chemistry2::FindPair("NCR", "semi_implicit") == 4,
                 "Find NCR + semi_implicit");
-  report.Expect(chemistry2::Find("NL99", "semi_implicit") == -1,
+  report.Expect(chemistry2::FindPair("NL99", "semi_implicit") == -1,
                 "unknown network gives -1");
-  report.Expect(chemistry2::Find("h2", "semi_implicit") == -1,
+  report.Expect(chemistry2::FindPair("h2", "semi_implicit") == -1,
                 "names are case-sensitive");
-  report.Expect(chemistry2::Find("GOW17_analytic", "semi_implicit") == 2,
+  report.Expect(chemistry2::FindPair("GOW17_analytic", "semi_implicit") == 2,
                 "Find GOW17_analytic + semi_implicit");
-  report.Expect(chemistry2::Find("GOW17", "kokkos_BDF") == 3, "Find GOW17 + kokkos_BDF");
-  report.Expect(chemistry2::Find("NCR_analytic", "semi_implicit") == 5,
+  report.Expect(chemistry2::FindPair("GOW17", "kokkos_BDF") == 3,
+                "Find GOW17 + kokkos_BDF");
+  report.Expect(chemistry2::FindPair("NCR_analytic", "semi_implicit") == 5,
                 "Find NCR_analytic + semi_implicit");
   report.Expect(chemistry2::List() == "H2 + semi_implicit, GOW17 + semi_implicit, "
                                       "GOW17_analytic + semi_implicit, "
@@ -48,18 +51,18 @@ int main(int argc, char *argv[]) {
                 chemistry2::SpeciesCount("NL99") == -1, "SpeciesCount");
 
   bool called_h2 = false;
-  const bool found = chemistry2::Dispatch(0, [&](auto pair) {
+  const bool found = chemistry2::CallWithPair(0, [&](auto pair) {
     using P = decltype(pair);
     called_h2 = std::is_same_v<typename P::Network, chemistry2::H2> &&
-                std::is_same_v<typename P::Integrator,
+                std::is_same_v<typename P::Solver,
                                chemistry2::SemiImplicit<chemistry2::H2>>;
   });
   report.Expect(found && called_h2,
-                "Dispatch(0) calls f with the H2 + semi_implicit pair");
+                "CallWithPair(0) calls f with the H2 + semi_implicit pair");
   bool called = false;
-  report.Expect(!chemistry2::Dispatch(chemistry2::NUM_PAIRS, [&](auto) { called = true; })
-                && !called,
-                "Dispatch of an unregistered index calls nothing");
+  report.Expect(!chemistry2::CallWithPair(chemistry2::NUM_PAIRS,
+                                          [&](auto) { called = true; }) && !called,
+                "CallWithPair of a row past the table calls nothing");
 
   // Unit factors: each factor times its inverse is 1 to rounding
   const chemistry2::UnitFactors u =

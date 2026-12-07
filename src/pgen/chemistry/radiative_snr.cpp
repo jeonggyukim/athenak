@@ -44,7 +44,7 @@
 #include "units/units.hpp"
 #include "chemistry2/chemistry2.hpp"
 #include "chemistry2/network/ncr/ncr_rates.hpp"
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 
 namespace {
 
@@ -68,7 +68,7 @@ SpeciesInfo GetSpecies(ParameterInput *pin) {
   const std::string solver = pin->GetOrAddString("chemistry2", "ode_solver",
                                                  "semi_implicit");
   SpeciesInfo s;
-  chemistry2::Dispatch(chemistry2::Find(net, solver), [&](auto pair) {
+  chemistry2::CallWithPair(chemistry2::FindPair(net, solver), [&](auto pair) {
     using N = typename decltype(pair)::Network;
     s.nspec = N::NSPEC;
     for (int n = 0; n < N::NSPEC; ++n) {
