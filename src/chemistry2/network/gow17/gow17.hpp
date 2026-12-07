@@ -32,6 +32,7 @@
 #include "chemistry2/thermo/dust.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/atomic_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
@@ -491,7 +492,9 @@ struct GOW17Network {
       const gow17::GOW17ThermoCoefficients<S> k =
           gow17::LookupThermo<S>(tab, s_cap, dw_cap);
       const Real n_hi = n_h*g.h, n_h2 = n_h*y[IH2], n_e = n_h*g.e;
-      cooling = Thermo::CoolingCIIFrom(y[IC_PLUS], n_hi, n_h2, n_e, k.cii, k.cii_boltz);
+      cooling = terms::TermList<terms::CIIFine>::Sum<S>(
+                    terms::FineStructureState{y[IC_PLUS], n_hi, n_h2, n_e}, tab, s_cap,
+                    dw_cap, gow17::C_CII).cooling_other;
       if (T_cap <= 1.0e6) {
         cooling += Thermo::CoolingCIFrom(g.c, n_hi, n_h2, n_e, k.ci, k.ci_boltz[0],
                                          k.ci_boltz[1], k.ci_boltz[2]);

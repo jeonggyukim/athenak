@@ -16,6 +16,7 @@
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/atomic_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/row_table.hpp"
@@ -50,6 +51,7 @@ enum : int {
   N_COLS
 };
 static_assert(C_HII_REC == C_HII_FF + terms::HIICooling::Offset<1>());
+static_assert(C_CII_BOLTZ + 1 == C_CII + terms::CIIFine::NCOL);
 
 // Every column holds the value and is interpolated linearly. At 64 rows per octave the
 // worst case is an Arrhenius or Boltzmann factor exp(-x) at the bottom of an octave,
@@ -78,11 +80,7 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
     v[C_GR_TFAC + s] = tr.gr_tfac[s];
     v[C_GR_TEXP + s] = tr.gr_texp[s];
   }
-  const Thermo::CIIRateCoefficients cii(T);
-  v[C_CII] = cii.k10e;
-  v[C_CII + 1] = cii.k10HI;
-  v[C_CII + 2] = cii.k10H2;
-  v[C_CII_BOLTZ] = Kokkos::exp(-Thermo::E10CII()/(k_boltzmann_cgs*T));
+  terms::TermList<terms::CIIFine>::Columns(T, 0, &v[C_CII]);
   // C I cooling is cut off above 1e6 K, and its electron fits overflow above ~1e7 K
   const Thermo::CIRateCoefficients ci(Kokkos::fmin(T, 1.0e6));
   const Real ci_k[9] = {ci.k10HI, ci.k20HI, ci.k21HI, ci.k10H2, ci.k20H2, ci.k21H2,
