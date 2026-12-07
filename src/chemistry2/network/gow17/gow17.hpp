@@ -32,6 +32,7 @@
 #include "chemistry2/thermo/dust.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -544,8 +545,14 @@ struct GOW17Network {
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {
-        const S c_hii = (col(gow17::C_HII_FF) + col(gow17::C_HII_REC))*
-                        (n_h*g.e*y[IH_PLUS]);
+        // free-free from the term list, recombination still inline
+        struct {
+          Real n_h, x_e, x_hii;
+        } st{n_h, g.e, y[IH_PLUS]};
+        const S c_hii =
+            terms::TermList<terms::HIIFreeFree>::Sum<S>(st, tab, s_t, dw_t,
+                                                        gow17::C_HII_FF).cooling_h +
+            col(gow17::C_HII_REC)*(n_h*g.e*y[IH_PLUS]);
         cooling += c_hii;
         cooling_h += c_hii;
       }
