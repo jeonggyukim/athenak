@@ -102,17 +102,34 @@ class SemiImplicit {
     } else {
       if (q.fixed_t) Kokkos::abort("chemistry2: fixed_t needs Network::Energy");
     }
+    SemiImplicitSettings s_any = s;
+    s_any.nsub_max = 1;
     Real dt_cap = q.dt_max, f_prev = 0.0;
     Real d_prev[NSPEC + 1] = {};  // NOLINT(runtime/arrays)
+    // fast phase for the first tenth of nsub_max, then substeps from the step limiter
+    const int n_fast = q.nsub_max/10;
     for (int n = 0; n < q.nsub_max; ++n) {
       Real y_prev[NSPEC];  // NOLINT(runtime/arrays)
       for (int k = 0; k < NSPEC; k++) y_prev[k] = y[k];
       const Real e_prev = e;
-      // each substep may take dt_cap; the step limiter shortens it (index 0: Solve's
-      // rule that the last substep takes all the time left does not apply)
-      const Real h = TakeSubstep(s, cell, dt_cap, 0, y, e, q.fixed_t);
+      const bool fast = n < n_fast;
+      if (n == n_fast) dt_cap = q.dt_max;
+      // the path to equilibrium need not be accurate: in the fast phase the first
+      // substep comes from the step limiter, every later one takes all of dt_cap
+      // (nsub_max = 1)
+      const Real h = TakeSubstep((n == 0 || !fast) ? s : s_any, cell, dt_cap, 0, y, e,
+                                 q.fixed_t);
+      if (n == 0) dt_cap = Kokkos::fmin(4.0*h, q.dt_max);
       if constexpr (HasEnergy<Network>::value) {
         if (q.fixed_t) e = Network::Energy(y, T0, cell);
+      }
+      // reject a substep that changes e by more than a factor 2: the linearized energy
+      // update is not valid that far
+      if (fast && !q.fixed_t && n > 0 && !(e > 0.5*e_prev && e < 2.0*e_prev)) {
+        for (int k = 0; k < NSPEC; k++) y[k] = y_prev[k];
+        e = e_prev;
+        dt_cap = 0.25*dt_cap;
+        continue;
       }
       // relative changes of the stored species and e; converged when the largest is
       // below tol, a cycle when they point against the previous ones
@@ -127,12 +144,13 @@ class SemiImplicit {
         dot += d[k]*d_prev[k];
         d_prev[k] = d[k];
       }
-      if (f < q.tol) return n + 1;
-      // a cycle: reversed and not shrinking; otherwise the cap recovers toward dt_max
-      if (dot < 0.0 && f > 0.5*f_prev) {
+      // converged: a small change over a substep long against the chemistry
+      if (f < q.tol && (!fast || h >= 1.0e-2*q.dt_max)) return n + 1;
+      // a cycle: reversed and not shrinking; otherwise the cap grows toward dt_max
+      if (dot < 0.0 && f > 0.5*f_prev && f >= q.tol) {
         dt_cap = 0.5*h;
-      } else if (dot > 0.0) {
-        dt_cap = Kokkos::fmin(2.0*dt_cap, q.dt_max);
+      } else if (n > 0 && (fast || dot > 0.0)) {
+        dt_cap = Kokkos::fmin((fast ? 4.0 : 2.0)*dt_cap, q.dt_max);
       }
       f_prev = f;
     }
