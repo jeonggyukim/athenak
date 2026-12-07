@@ -61,7 +61,7 @@ struct TermList {
 
   //! First table column of term I: prefix sum of NCOL over the terms before it
   template <int I>
-  static constexpr int Offset() {
+  KOKKOS_INLINE_FUNCTION static constexpr int Offset() {
     constexpr int n[] = {Ts::NCOL..., 0};
     int o = 0;
     for (int i = 0; i < I; ++i) o += n[i];

@@ -16,6 +16,7 @@
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/row_table.hpp"
 
@@ -112,7 +113,7 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
   v[C_LYA] = fac;
   v[C_LYA + 1] = fac*Kokkos::exp(-11.84/T4);
   for (int k = 0; k < hot::NCOL; ++k) v[C_CIE + k] = 0.0;  // FillCIE
-  v[C_HII_FF] = ionized::HIIFreeFreeFactor(T);
+  terms::TermList<terms::HIIFreeFree>::Columns(T, &v[C_HII_FF]);
   v[C_HII_REC] = ionized::HIIRecombinationEnergy(T)*tr.k2[I2_HP_E];
   for (int c = 0; c < N_COLS; ++c) row[c] = v[c];
 }
