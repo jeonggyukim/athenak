@@ -26,7 +26,7 @@
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/solvers/kokkos_bdf.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
@@ -75,7 +75,7 @@ State Draw(const Real t_min = 10.0) {
       total -= s.y[i];
     }
   };
-  split(0.1, {New::IHE_PLUS});
+  split(X_HE, {New::IHE_PLUS});
   split(X_SI, {New::ISI_PLUS});
   split(X_C, {New::IC_PLUS, New::ICO, New::ICHX, New::IHCO_PLUS});
   split(X_O - s.y[New::ICO] - s.y[New::IHCO_PLUS], {New::IO_PLUS, New::IOHX});
@@ -87,7 +87,7 @@ State Draw(const Real t_min = 10.0) {
   const Real T = LogU(t_min, 1.0e4);
   Real x_e = 0.0;
   for (int n = 0; n < NSPEC; ++n) x_e += New::rows[n].charge*s.y[n];
-  const Real cv = chemistry2::Thermo::CvCold(s.y[New::IH2], 0.1, x_e, GAMMA);
+  const Real cv = chemistry2::Thermo::CvCold(s.y[New::IH2], X_HE,x_e, GAMMA);
   s.e = s.n_h*cv*T/U_ENERGY;
   return s;
 }
@@ -99,7 +99,7 @@ chemistry::GOW17Settings OldSettings() {
   s.isothermal = false;
   s.isothermal_temperature = 0.0;
   s.zd = 1.0;
-  s.xHe = 0.1;
+  s.xHe = X_HE;
   s.xC = X_C;
   s.xO = X_O;
   s.xSi = X_SI;

@@ -20,7 +20,7 @@
 #include "check.hpp"
 #include "chemistry2/network/network_config.hpp"
 #include "chemistry2/network/species_table.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 using chemistry2::ELEM_C;
 using chemistry2::ELEM_H;

@@ -18,7 +18,7 @@
 #include "check.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
@@ -64,7 +64,7 @@ int main(int argc, char *argv[]) {
     y[Net::ISI_PLUS] = X_SI*u(rng);
     Real x_e = 0.0;
     for (int s = 0; s < NSPEC; ++s) x_e += Net::rows[s].charge*y[s];
-    const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, x_e, GAMMA)*T/
+    const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,x_e, GAMMA)*T/
                    U_ENERGY;
     const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
         n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
@@ -120,7 +120,7 @@ int main(int argc, char *argv[]) {
     y[Net::ICO] = 1.5e-4;
     y[Net::IC_PLUS] = 1.0e-8;
     const Real n_h = 1.0e5;
-    const Real e = n_h*chemistry2::Thermo::CvCold(0.5, 0.1, 1.0e-8, GAMMA)*5.0/U_ENERGY;
+    const Real e = n_h*chemistry2::Thermo::CvCold(0.5, X_HE,1.0e-8, GAMMA)*5.0/U_ENERGY;
     const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
         n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
     const Net::Cell c = Net::MakeCell(1.0, GAMMA, sf, uf,

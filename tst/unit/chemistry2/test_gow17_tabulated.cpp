@@ -19,7 +19,7 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
@@ -102,7 +102,7 @@ int main(int argc, char *argv[]) {
     y[Tab::ISI_PLUS] = X_SI*u(rng);
     Real x_e = 0.0;
     for (int s = 0; s < NSPEC; ++s) x_e += Tab::rows[s].charge*y[s];
-    const Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], 0.1, x_e, GAMMA)*T/
+    const Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], X_HE,x_e, GAMMA)*T/
                    U_ENERGY;
     const Tab::Cell ct = MakeCell<Tab>(st, n_h, g0, xi);
     const Ana::Cell ca = MakeCell<Ana>(sa, n_h, g0, xi);

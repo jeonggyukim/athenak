@@ -38,7 +38,10 @@ inline constexpr ElementData ELEMENT_DATA[NELEM] = {
     {26, 55.845, 3.16e-5, 3.16e-5}, // Fe  7.50
 };
 
-//! Gas-phase n_X/n_H in cold and warm gas at Z_g = 1
+static_assert(ELEMENT_DATA[ELEM_NE].z == 10 && ELEMENT_DATA[ELEM_FE].z == 26,
+              "ELEMENT_DATA rows follow Element");
+
+//! Gas-phase n_X/n_H in cold and warm gas at Z_g = 1; for constant expressions only
 constexpr double XCold(const Element e) { return ELEMENT_DATA[e].x_cold; }
 
 }  // namespace chemistry2

@@ -20,7 +20,7 @@
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr_oxygen.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
@@ -35,7 +35,7 @@ int main(int argc, char *argv[]) {
   unit::Report report;
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
-  Net::Settings st{{1.0, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20, true,
+  Net::Settings st{{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20, true,
                     false, 10.0, 0.0}, chemistry2::RowTable(),
                    chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
@@ -52,9 +52,9 @@ int main(int argc, char *argv[]) {
   Real y[Net::NSPEC] = {};
   y[Net::IH2] = 1e-8;
   y[Net::IH_PLUS] = 0.1;
-  y[Net::IE] = X_HE + X_C;
+  y[Net::IE] = y[Net::IH_PLUS] + X_C;
   const Real T0 = 8.0e3;
-  Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, y[Net::IE], GAMMA)*T0/
+  Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,y[Net::IE], GAMMA)*T0/
            U_ENERGY;
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
   const int nsub = chemistry2::SemiImplicit<Net>::Solve(si, c, 0.0, 1.0, y, e);

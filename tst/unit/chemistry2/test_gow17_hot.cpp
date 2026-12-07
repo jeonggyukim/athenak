@@ -17,7 +17,7 @@
 #include "check.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/network/ncr/ncr_rates.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
@@ -60,7 +60,7 @@ int main(int argc, char *argv[]) {
   // ionized state: H+ 1 - 1e-6, He+ 0.1 (He I 0), C+, O+, Si+ at their budgets
   Real y[Net::NSPEC] = {};
   y[Net::IH_PLUS] = 1.0 - 1.0e-6;
-  y[Net::IHE_PLUS] = 0.1;
+  y[Net::IHE_PLUS] = X_HE;
   y[Net::IC_PLUS] = X_C;
   y[Net::IO_PLUS] = X_O;
   y[Net::ISI_PLUS] = X_SI;
@@ -69,10 +69,10 @@ int main(int argc, char *argv[]) {
 
   // energy for a target T with the hot electrons: iterate e(T, x_e)
   auto energy_at = [&](const Net::Cell &c, const Real T) {
-    Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, x_e0, GAMMA)*T/U_ENERGY;
+    Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,x_e0, GAMMA)*T/U_ENERGY;
     for (int it = 0; it < 20; ++it) {
       const Net::Substep s = Net::Prepare(y, e, c);
-      e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, s.g.e, GAMMA)*T/U_ENERGY;
+      e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,s.g.e, GAMMA)*T/U_ENERGY;
     }
     return e;
   };
@@ -85,7 +85,7 @@ int main(int argc, char *argv[]) {
       yc[Net::IH2] = 0.1;
       yc[Net::IH_PLUS] = 0.01;
       yc[Net::IC_PLUS] = X_C;
-      const Real e = n_h*chemistry2::Thermo::CvCold(0.1, 0.1, 0.01016, GAMMA)*T/U_ENERGY;
+      const Real e = n_h*chemistry2::Thermo::CvCold(0.1, X_HE,0.01016, GAMMA)*T/U_ENERGY;
       const Real a = Net::Edot(yc, e, c_off, Net::Prepare(yc, e, c_off));
       const Real b = Net::Edot(yc, e, c_on, Net::Prepare(yc, e, c_on));
       worst = std::fmax(worst, std::fabs(a - b));
@@ -106,8 +106,8 @@ int main(int argc, char *argv[]) {
     std::printf("  T %.3g K: w %.4f, x_e %.6f (tracked %.6f, expected %.6f)\n", T_on, w,
                 s_on.g.e, x_e0, x_e_expected);
     // row table against the source: 4.9e-5 measured at 1e5 K
-    report.ExpectNear(s_on.g.e, x_e_expected, 1e-4, 0.0, "x_e = tracked + w CIE extra, T " +
-                      std::to_string(T));
+    report.ExpectNear(s_on.g.e, x_e_expected, 1e-4, 0.0,
+                      "x_e = tracked + w CIE extra, T " + std::to_string(T));
     // grain recombination with the same electrons and T, before the hot weight
     {
       const chemistry2::Slot sl = on.table.grid.Locate(s_on.T);

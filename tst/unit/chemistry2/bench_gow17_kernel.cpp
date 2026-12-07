@@ -26,7 +26,7 @@
 #include "ode_solvers/semi_implicit.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
@@ -76,7 +76,7 @@ int main(int argc, char *argv[]) {
       Real x_e = 0.0;
       for (int s = 0; s < NSPEC; ++s) x_e += New::rows[s].charge*y[s];
       const Real T = std::pow(10.0, 1.0 + 3.0*u(rng));
-      const Real cv = chemistry2::Thermo::CvCold(y[New::IH2], 0.1, x_e, GAMMA);
+      const Real cv = chemistry2::Thermo::CvCold(y[New::IH2], X_HE,x_e, GAMMA);
       for (int s = 0; s < NSPEC; ++s) init_h(c, s) = y[s];
       init_h(c, NSPEC) = n_h*cv*T/U_ENERGY;
     }

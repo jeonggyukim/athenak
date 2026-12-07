@@ -43,6 +43,7 @@
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
+#include "chemistry2/util/elements.hpp"
 #include "chemistry2/util/row_table.hpp"
 #include "units/units.hpp"
 

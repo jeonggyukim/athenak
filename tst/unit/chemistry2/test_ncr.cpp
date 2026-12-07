@@ -16,17 +16,18 @@
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
 using test_abund::X_C;
+using test_abund::X_HE;
 using Net = chemistry2::NCRAnalytic;
 constexpr int NSPEC = Net::NSPEC;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
 Net::Settings Defaults() {
-  return Net::Settings{1.0, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
+  return Net::Settings{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
                        true, false, 10.0, 0.0};
 }
 
@@ -37,7 +38,7 @@ Net::Cell MakeCell(Real n_h, Real chi, Real xi) {
 }
 
 Real Energy(const Real *y, Real n_h, Real T) {
-  return n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, y[Net::IE], GAMMA)*T/U_ENERGY;
+  return n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,y[Net::IE], GAMMA)*T/U_ENERGY;
 }
 }  // namespace
 

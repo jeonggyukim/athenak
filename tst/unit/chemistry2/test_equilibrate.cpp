@@ -14,15 +14,18 @@
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "abundances.hpp"
 
 namespace {
+
+using test_abund::X_HE;
 using Net = chemistry2::NCRAnalytic;
 using Solver = chemistry2::SemiImplicit<Net>;
 constexpr int NSPEC = Net::NSPEC;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
 Net::Cell MakeCell(Real n_h, Real chi, Real xi) {
-  const Net::Settings s{1.0, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
+  const Net::Settings s{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
                         true, false, 10.0, 0.0};
   const chemistry2::UnitFactors u = chemistry2::MakeUnitFactors(
       n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);

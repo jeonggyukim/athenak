@@ -23,11 +23,12 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
 using test_abund::X_C;
+using test_abund::X_HE;
 using Net = chemistry2::NCRAnalytic;  // the fits, as Tigris interp_mode 0
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
@@ -44,7 +45,7 @@ int main(int argc, char *argv[]) {
   path = path.substr(0, path.find_last_of('/')) + "/data/tigris_ncr_states.txt";
   std::ifstream in(path);
   report.Expect(in.good(), "read " + path);
-  const Net::Settings st{1.0, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
+  const Net::Settings st{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
                          true, false, 10.0, 0.0};
   const char *names[7] = {"C_H2", "D_H2", "C_H+", "D_H+", "x_e", "x_C+", "x_CO"};
   double worst[7] = {};
@@ -68,7 +69,7 @@ int main(int argc, char *argv[]) {
     y[Net::IH2] = x_h2;
     y[Net::IH_PLUS] = x_hii;
     y[Net::IE] = x_e;
-    const Real e = n_h*chemistry2::Thermo::CvCold(x_h2, 0.1, x_e, GAMMA)*T/U_ENERGY;
+    const Real e = n_h*chemistry2::Thermo::CvCold(x_h2, X_HE,x_e, GAMMA)*T/U_ENERGY;
     const Net::Substep s = Net::Prepare(y, e, c);
     const double got[7] = {s.c_h2, s.d_h2, s.c_hii, s.d_hii,
                            Net::FreeElectrons(x_e, x_h2, x_hii, s.T, c, s.tc), s.x_cii,
@@ -170,7 +171,7 @@ int main(int argc, char *argv[]) {
       y[Net::IH2] = x_h2;
       y[Net::IH_PLUS] = x_hii;
       y[Net::IE] = x_e;
-      const Real e = n_h*chemistry2::Thermo::CvCold(x_h2, 0.1, x_e, GAMMA)*T/U_ENERGY;
+      const Real e = n_h*chemistry2::Thermo::CvCold(x_h2, X_HE,x_e, GAMMA)*T/U_ENERGY;
       const Net::HeatCool hc = Net::HeatingCooling(y, e, c, Net::Prepare(y, e, c));
       // above temp_hot1 Tigris heats by its floor heat_min = 1e-35 erg s^-1 per H only
       const double err[2] = {heat_ref > 1e-34 ? Rel(hc.heating, heat_ref) : 0.0,

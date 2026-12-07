@@ -20,11 +20,12 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
 using test_abund::X_C;
+using test_abund::X_HE;
 using Tab = chemistry2::NCR;
 using Ana = chemistry2::NCRAnalytic;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
@@ -42,10 +43,10 @@ double Pct(std::vector<double> v, double p) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  Tab::Settings st{1.0, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20, true,
+  Tab::Settings st{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20, true,
                    false, 10.0, 0.0};
   st.table = chemistry2::ncr::BuildNCRTable();
-  const Ana::Settings sa{1.0, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
+  const Ana::Settings sa{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
                          true, false, 10.0, 0.0};
   std::mt19937_64 rng(53);
   std::uniform_real_distribution<double> u(0.0, 1.0);
@@ -64,7 +65,7 @@ int main(int argc, char *argv[]) {
     const chemistry2::CellInputs in{g, xi, 0.0};
     const Tab::Cell ct = Tab::MakeCell(1.0, GAMMA, st, uf, in);
     const Ana::Cell ca = Ana::MakeCell(1.0, GAMMA, sa, uf, in);
-    const Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], 0.1, y[Tab::IE], GAMMA)*
+    const Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], X_HE,y[Tab::IE], GAMMA)*
                    T/U_ENERGY;
     const Tab::Substep s_t = Tab::Prepare(y, e, ct);
     const Ana::Substep s_a = Ana::Prepare(y, e, ca);

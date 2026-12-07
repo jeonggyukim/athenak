@@ -20,11 +20,12 @@
 #include "chemistry/chemistry_utils.hpp"  // src/chemistry's thermo.hpp needs it first
 #include "chemistry/thermo/thermo.hpp"
 #include "chemistry2/thermo/thermo.hpp"
-#include "test_abundances.hpp"
+#include "abundances.hpp"
 
 namespace {
 
 using test_abund::X_C;
+using test_abund::X_HE;
 using test_abund::X_O;
 
 using Old = chemistry::Thermo;
@@ -99,8 +100,8 @@ int main(int argc, char *argv[]) {
   unit::Report r;
 
   Compare(r, "CvCold", Draw,
-          [](const A &a) { return Old::CvCold(a.xH2, 0.1, a.xe, 5.0/3.0); },
-          [](const A &a) { return New::CvCold(a.xH2, 0.1, a.xe, 5.0/3.0); });
+          [](const A &a) { return Old::CvCold(a.xH2, X_HE,a.xe, 5.0/3.0); },
+          [](const A &a) { return New::CvCold(a.xH2, X_HE,a.xe, 5.0/3.0); });
   Compare(r, "HeatingCr", Draw,
           [](const A &a) { return Old::HeatingCr(a.xe, a.nH, a.xHI, a.xH2, a.k1); },
           [](const A &a) { return New::HeatingCR(a.xe, a.nH, a.xHI, a.xH2, a.k1); });
