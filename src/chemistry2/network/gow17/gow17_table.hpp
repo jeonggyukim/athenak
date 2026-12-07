@@ -13,7 +13,6 @@
 #include "athena.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/network/gow17/gow17_rates.hpp"
-#include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/terms/atomic_terms.hpp"

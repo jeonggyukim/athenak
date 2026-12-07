@@ -650,9 +650,10 @@ struct NCRNetwork {
                      .cooling_h;
     }
     if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {  // Moseley et al. (2021)
-      // hydrogen sum: NCR keeps H2 cooling out of the hot-gas blend
+      // hydrogen sum: NCR keeps H2 cooling out of the hot-gas blend; Moseley reads
+      // only x_H2, n_HI, n_H2
       cooling += terms::TermList<terms::H2Moseley>::Sum<S>(
-                     terms::H2CoolState{x_h2, n_hi, n_h2, 0.0, 0.0, n_e}, tab, s_t, dw,
+                     terms::H2CoolState{x_h2, n_hi, n_h2, 0.0, 0.0, 0.0}, tab, s_t, dw,
                      gow17::C_MOS)
                      .cooling_other;
     }
