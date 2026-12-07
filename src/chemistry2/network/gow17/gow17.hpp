@@ -484,8 +484,8 @@ struct GOW17Network {
       const Real k_h2_photo = c.kph[gow17::IPH_H2];
       // cosmic rays and H2 photodissociation: no table columns
       const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
-      heating = terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(
-                    cd, tab, s_t, 0.0, 0).heating;
+      heating =
+          terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
       heating += Thermo::HeatingPE(c.g0, c.s.zd, Ts, n_h*g.e);
       heating += Thermo::HeatingH2grFrom(g.h, y[IH2], n_h, kgr, k_h2_photo, geff);
       heating += Thermo::HeatingH2pumpFrom(g.h, y[IH2], n_h, k_h2_photo, geff);

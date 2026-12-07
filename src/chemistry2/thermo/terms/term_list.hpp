@@ -81,7 +81,16 @@ struct TermList {
                                                  const Slot &slot, const Real dw_dT,
                                                  const int base) {
     Sums<S> s;
-    SumImpl<S>(st, tab, slot, dw_dT, base, s, std::make_integer_sequence<int, NTERM>{});
+    SumImpl<S>(st, &tab, slot, dw_dT, base, s, std::make_integer_sequence<int, NTERM>{});
+    return s;
+  }
+
+  //! Sum of a list of terms without table columns
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static Sums<S> Sum(const St &st) {
+    static_assert(NCOL == 0, "terms with columns need the table slot");
+    Sums<S> s;
+    SumImpl<S>(st, nullptr, Slot{}, 0.0, 0, s, std::make_integer_sequence<int, NTERM>{});
     return s;
   }
 
@@ -97,11 +106,11 @@ struct TermList {
   }
 
   template <class S, class St, int... I>
-  KOKKOS_FORCEINLINE_FUNCTION static void SumImpl(const St &st, const RowTable &tab,
+  KOKKOS_FORCEINLINE_FUNCTION static void SumImpl(const St &st, const RowTable *tab,
                                                   const Slot &slot, const Real dw_dT,
                                                   const int base, Sums<S> &s,
                                                   std::integer_sequence<int, I...>) {
-    (Add<S, Term<I>>(st, ColumnView{&tab, slot, dw_dT, base + Offset<I>()}, s), ...);
+    (Add<S, Term<I>>(st, ColumnView{tab, slot, dw_dT, base + Offset<I>()}, s), ...);
   }
 
   template <class S, class X, class St>

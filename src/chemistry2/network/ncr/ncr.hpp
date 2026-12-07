@@ -610,10 +610,10 @@ struct NCRNetwork {
       }
     }
     // cosmic rays and H2 photodissociation: no table columns
-    const terms::CRDissState cd{x_e,     x_hi, x_h2, c.xi_cr, Thermo::CRHeatPerH2(n_h),
-                                k_ph_h2};
-    S heating = terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(
-                    cd, tab, s_t, 0.0, 0).heating;
+    const terms::CRDissState cd{x_e, x_hi, x_h2,
+                                c.xi_cr, Thermo::CRHeatPerH2(n_h), k_ph_h2};
+    S heating =
+        terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
     heating += Thermo::HeatingPE(c.chi, c.s.zd, Ts, n_e);
     heating += Thermo::HeatingH2grFrom(x_hi, x_h2, n_h, kgr_n, k_ph_h2, geff);
     heating += Thermo::HeatingH2pumpFrom(x_hi, x_h2, n_h, k_ph_h2, geff);
