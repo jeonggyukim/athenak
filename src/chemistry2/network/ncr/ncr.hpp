@@ -496,7 +496,7 @@ struct NCRNetwork {
     // gas-dust), handed to CIE above temp_hot0
     Real other = terms::FineStructure::SumAnalytic(
                      terms::FineStructureState{sub.x_cii, sub.x_ci, sub.x_oi, n_hi, n_h2,
-                                               n_e, true},
+                                               n_e, T <= 1.0e6},
                      T, 0).cooling_other;
     if (sub.x_co > 0.0) {
       other += terms::TermList<terms::CORotational>::Sum<Real>(
