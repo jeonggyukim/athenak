@@ -123,7 +123,7 @@ New::Settings NewSettings() {
   New::Settings s{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                   3.0e20, h2_rovib_cooling, false};
   s.he_coll_ion = false;         // not in src/chemistry
-  s.h2_cooling_moseley = false;  // not in src/chemistry
+  s.h2_cooling = chemistry2::terms::H2Cooling::GLOVER;  // as src/chemistry
   return s;
 }
 

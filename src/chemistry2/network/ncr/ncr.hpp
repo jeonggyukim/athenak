@@ -79,6 +79,7 @@ struct NCRNetwork {
     RowTable table;              // NCR rate table (TABLE only)
     bool case_a = false;         // H+ recombination: case A instead of B (as Cloudy CIE)
     bool nebular = true;         // nebular line fit; off when ion ladders cool by line
+    terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;  // H2 rovibrational model
     Real temp_hot0 = ncr::TEMP_HOT0;  // hot-gas window [temp_hot0, temp_hot1] [K]
     hot::CIETable cie;           // CIE helium and metal terms (analytic path only; the
                                  // table path reads them from gow17::C_CIE columns)
@@ -95,6 +96,8 @@ struct NCRNetwork {
   //! the rate table only when an NCR network is selected
   static Settings ReadSettings(ParameterInput *pin, const std::string &b) {
     Settings s = ReadValues(pin, b);
+    s.h2_cooling = terms::ParseH2Cooling(
+        pin->GetOrAddString(b, "NCR_H2_cooling", "moseley"), "NCR_H2_cooling");
     s.temp_hot0 = pin->GetOrAddReal(b, "NCR_temp_hot0", ncr::TEMP_HOT0);
     s.cool_hyd_cie = pin->GetOrAddBoolean(b, "NCR_cool_hyd_cie", false);
     const std::string ci = pin->GetOrAddString(b, "NCR_coll_ion_HI", "janev");
@@ -507,8 +510,10 @@ struct NCRNetwork {
     // free-free, H2 collisional dissociation, H I collisional ionization
     Real cooling = 0.0;
     if (T > 3.0e3) cooling += Thermo::CoolingLya(x_hi, n_e, T);
-    if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {
-      cooling += h2_moseley::Cooling(x_h2, x_hi, n_h, T);
+    if (c.s.h2_rovib_cooling) {
+      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*y[IH_PLUS], n_e};
+      cooling += terms::H2RovibrationalAt(
+          terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
     cooling += ionized::CoolingHII(x_e, y[IH_PLUS], n_h, T, ncr::AlphaBHII(T));
     cooling += Thermo::CoolingH2diss(x_hi, x_h2, sub.k_h2_h*n_h, sub.k_h2_h2*n_h);
@@ -650,12 +655,11 @@ struct NCRNetwork {
                      terms::LymanAlphaState{x_hi, n_e}, tab, s_t, dw, gow17::C_LYA)
                      .cooling_h;
     }
-    if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {  // Moseley et al. (2021)
-      // hydrogen sum: NCR keeps H2 cooling out of the hot-gas blend; Moseley reads
-      // only x_H2, n_HI, n_H2
-      cooling += terms::TermList<terms::H2Moseley>::Sum<S>(
-                     terms::H2CoolState{x_h2, n_hi, n_h2, 0.0, 0.0, 0.0}, tab, s_t, dw,
-                     gow17::C_MOS)
+    if (c.s.h2_rovib_cooling) {  // hydrogen sum: kept out of the hot-gas blend
+      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
+      cooling += terms::TermList<terms::H2Rovibrational>::Sum<S>(
+                     terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
+                     s_t, dw, gow17::C_H2COOL)
                      .cooling_other;
     }
     cooling += terms::HIICooling::Sum<S>(terms::IonizedState{n_h, x_e, x_hii}, tab, s_t,

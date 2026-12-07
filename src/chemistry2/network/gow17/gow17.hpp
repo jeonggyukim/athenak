@@ -105,7 +105,7 @@ struct GOW17Network {
     bool hii_cooling = false;
     // H2 rovibrational cooling: Moseley et al. (2021), zero above temp_hot1, as NCR; or
     // the fits of src/chemistry (Glover 2015), for parity with it
-    bool h2_cooling_moseley = true;
+    terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;
   };
 
   //! Read <chemistry2> GOW17_* keys; load the data files and build the rate table only
@@ -118,11 +118,8 @@ struct GOW17Network {
     s.temp_hot0 = pin->GetOrAddReal(b, "GOW17_temp_hot0", 2.0e4);
     s.temp_hot1 = pin->GetOrAddReal(b, "GOW17_temp_hot1", 3.5e4);
     s.zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
-    const std::string h2c = pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley");
-    if (h2c != "moseley" && h2c != "glover") {
-      throw std::runtime_error("GOW17_H2_cooling must be moseley or glover, not " + h2c);
-    }
-    s.h2_cooling_moseley = (h2c == "moseley");
+    s.h2_cooling = terms::ParseH2Cooling(
+        pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley"), "GOW17_H2_cooling");
     // the data files are read only when a GOW17 chemical network is the one selected
     const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0;
     if (s.he_coll_ion && selected) {
@@ -362,12 +359,9 @@ struct GOW17Network {
                                           c.s.leff_co_max})
                      .cooling_other;
       if (c.s.h2_rovib_cooling) {
-        if (!c.s.h2_cooling_moseley) {
-          cooling += Thermo::CoolingH2(y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e,
-                                       T_cap);
-        } else if (T < c.s.temp_hot1) {
-          cooling += h2_moseley::Cooling(y[IH2], g.h, n_h, T_cap);
-        }
+        const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
+        cooling += terms::H2RovibrationalAt(
+            terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h, T_cap);
       }
       cooling += Thermo::CoolingRec(c.s.zd, T_cap, n_e, c.g0);
       cooling += Thermo::CoolingH2diss(g.h, y[IH2], r.k2[gow17::I2_H2_H],
@@ -510,15 +504,10 @@ struct GOW17Network {
                      .cooling_other;
       if (c.s.h2_rovib_cooling) {
         const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
-        if (!c.s.h2_cooling_moseley) {
-          cooling += terms::TermList<terms::H2GloverAbel>::Sum<S>(h2s, tab, s_cap, dw_cap,
-                                                                  gow17::C_H2COOL)
-                         .cooling_other;
-        } else if (T < c.s.temp_hot1) {
-          cooling += terms::TermList<terms::H2Moseley>::Sum<S>(h2s, tab, s_cap, dw_cap,
-                                                               gow17::C_MOS)
-                         .cooling_other;
-        }
+        cooling += terms::TermList<terms::H2Rovibrational>::Sum<S>(
+                       terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
+                       s_cap, dw_cap, gow17::C_H2COOL)
+                       .cooling_other;
       }
       cooling += terms::TermList<terms::GrainRecCooling>::Sum<S>(
                      terms::DustState<S>{Ts_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,

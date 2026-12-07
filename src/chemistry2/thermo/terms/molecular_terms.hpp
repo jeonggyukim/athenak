@@ -11,6 +11,8 @@
 //!        network that keeps H2 cooling out of the hot-gas blend adds the value to its
 //!        hydrogen sum itself.
 
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
@@ -63,6 +65,54 @@ struct H2Moseley {
                                       v.At<S>(2), v.At<S>(3));
   }
 };
+
+//! H2 rovibrational cooling model chosen by the <chemistry2> *_H2_cooling key
+enum class H2Cooling { MOSELEY, GLOVER };
+
+inline H2Cooling ParseH2Cooling(const std::string &v, const std::string &key) {
+  if (v == "moseley") return H2Cooling::MOSELEY;
+  if (v == "glover") return H2Cooling::GLOVER;
+  throw std::runtime_error(key + " must be moseley or glover, not " + v);
+}
+
+//! State of H2Rovibrational: the colliders, the model, and whether Moseley is on (it is
+//! zero above temp_hot1; Glover & Abel has no cut)
+struct H2RovibState {
+  H2CoolState h2;
+  H2Cooling model;
+  bool moseley_on;
+};
+
+//! H2 rovibrational cooling with the model chosen at run time [erg s^-1 per H]. Columns:
+//! H2GloverAbel, then H2Moseley.
+struct H2Rovibrational {
+  static constexpr int NCOL = H2GloverAbel::NCOL + H2Moseley::NCOL;
+  static constexpr Kind KIND = Kind::COOLING_OTHER;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real T, const Ctx &ctx, Real *c) {
+    H2GloverAbel::Columns(T, ctx, c);
+    H2Moseley::Columns(T, ctx, c + H2GloverAbel::NCOL);
+  }
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
+    if (st.model == H2Cooling::GLOVER) return H2GloverAbel::Rate<S>(st.h2, v);
+    if (!st.moseley_on) return S(0.0);
+    ColumnView vm = v;
+    vm.base += H2GloverAbel::NCOL;
+    return H2Moseley::Rate<S>(st.h2, vm);
+  }
+};
+
+//! H2Rovibrational evaluated directly at T without the table; x_hi and n_h feed Moseley
+KOKKOS_INLINE_FUNCTION Real H2RovibrationalAt(const H2RovibState &st, const Real x_hi,
+                                              const Real n_h, const Real T) {
+  const H2CoolState &h = st.h2;
+  if (st.model == H2Cooling::GLOVER) {
+    return Thermo::CoolingH2(h.x_h2, h.n_hi, h.n_h2, h.n_he, h.n_hplus, h.n_e, T);
+  }
+  if (!st.moseley_on) return 0.0;
+  return h2_moseley::Cooling(h.x_h2, x_hi, n_h, T);
+}
 
 //! Cooling by collisional dissociation of H2 [erg s^-1 per H]; reads CollisionalState
 //! (atomic_terms.hpp)
