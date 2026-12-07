@@ -35,9 +35,11 @@ struct ColumnView {
   Slot slot;
   Real dw_dT;  // dw/dT times the derivative seed (0 for S = Real)
   int base;
+  const Real *at_t = nullptr;  // columns computed at T (analytic path), else the table
 
   template <class S>
   KOKKOS_FORCEINLINE_FUNCTION S At(const int k) const {
+    if (at_t != nullptr) return S(at_t[base + k]);
     const Real v0 = tab->data(slot.i0, base + k);
     const Real dv = tab->data(slot.i1, base + k) - v0;
     if constexpr (std::is_same_v<S, dual::Dual>) {
@@ -94,6 +96,18 @@ struct TermList {
     return s;
   }
 
+  //! Sum of the terms with their columns computed at temp instead of read from the
+  //! table (analytic path); values only, no d/dT
+  template <class St, class Ctx>
+  KOKKOS_FORCEINLINE_FUNCTION static Sums<Real> SumAnalytic(const St &st, const Real temp,
+                                                      const Ctx &ctx) {
+    Real c[NCOL > 0 ? NCOL : 1];
+    Columns(temp, ctx, c);
+    Sums<Real> s;
+    SumAnalyticImpl(st, c, s, std::make_integer_sequence<int, NTERM>{});
+    return s;
+  }
+
  private:
   template <int I>
   using Term = std::tuple_element_t<I, std::tuple<Ts...>>;
@@ -111,6 +125,13 @@ struct TermList {
                                                   const int base, Sums<S> &s,
                                                   std::integer_sequence<int, I...>) {
     (Add<S, Term<I>>(st, ColumnView{tab, slot, dw_dT, base + Offset<I>()}, s), ...);
+  }
+
+  template <class St, int... I>
+  KOKKOS_FORCEINLINE_FUNCTION static void SumAnalyticImpl(const St &st, const Real *c,
+                                                    Sums<Real> &s,
+                                                    std::integer_sequence<int, I...>) {
+    (Add<Real, Term<I>>(st, ColumnView{nullptr, Slot{}, 0.0, Offset<I>(), c}, s), ...);
   }
 
   template <class S, class X, class St>

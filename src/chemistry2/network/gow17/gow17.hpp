@@ -335,22 +335,23 @@ struct GOW17Network {
     // heating
     Real heating = 0.0;
     if (T <= c.s.t_max_heating) {
-      heating = Thermo::HeatingCR(g.e, n_h, g.h, y[IH2], c.xi_cr);
-      heating += Thermo::HeatingPE(c.g0, c.s.zd, T, n_h*g.e);
       const Real k_h2_photo = c.kph[gow17::IPH_H2];
-      heating += Thermo::HeatingH2gr(g.h, y[IH2], n_h, T, r.kgr[gow17::IGR_H2],
-                                     k_h2_photo);
-      heating += Thermo::HeatingH2pump(g.h, y[IH2], n_h, T, k_h2_photo);
-      heating += Thermo::HeatingH2diss(k_h2_photo, y[IH2]);
+      const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
+      heating =
+          terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<Real>(cd).heating;
+      heating += terms::TermList<terms::PEHeating>::Sum<Real>(
+                     terms::PEState<Real>{c.g0, c.s.zd, T, n_h*g.e}).heating;
+      heating += terms::TermList<terms::H2FormPumpHeating>::SumAnalytic(
+                     terms::H2HeatState<Real>{g.h, y[IH2], n_h, r.kgr[gow17::IGR_H2],
+                                              k_h2_photo}, T, 0).heating;
     }
     // cooling
     Real cooling = 0.0, cooling_h = 0.0;
     if (T >= c.s.t_min_cooling) {
       const Real T_cap = Kokkos::fmin(T, c.s.t_max_cooling_nm);
       const Real n_hi = n_h*g.h, n_h2 = n_h*y[IH2], n_e = n_h*g.e;
-      cooling = Thermo::CoolingCII(y[IC_PLUS], n_hi, n_h2, n_e, T_cap);
-      cooling += Thermo::CoolingCI(g.c, n_hi, n_h2, n_e, T_cap);
-      cooling += Thermo::CoolingOI(g.o, n_hi, n_h2, n_e, T_cap);
+      const terms::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e, true};
+      cooling = terms::FineStructure::SumAnalytic(fs, T_cap, 0).cooling_other;
       const Real c_lya = Thermo::CoolingLya(g.h, n_e, T);
       cooling += c_lya;
       cooling_h += c_lya;

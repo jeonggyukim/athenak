@@ -483,16 +483,21 @@ struct NCRNetwork {
     const Real k_ph_h2 = c.xi_diss_h2;
     // heating: cosmic rays, photoelectric, H2 formation on grains, UV pumping and
     // photodissociation of H2
-    Real heating = Thermo::HeatingCR(x_e, n_h, x_hi, x_h2, c.xi_cr);
-    heating += Thermo::HeatingPE(c.chi, c.s.zd, T, n_e);
-    heating += Thermo::HeatingH2gr(x_hi, x_h2, n_h, T, sub.kgr*n_h, k_ph_h2);
-    heating += Thermo::HeatingH2pump(x_hi, x_h2, n_h, T, k_ph_h2);
-    heating += Thermo::HeatingH2diss(k_ph_h2, x_h2);
+    const terms::CRDissState cd{x_e, x_hi, x_h2,
+                                c.xi_cr, Thermo::CRHeatPerH2(n_h), k_ph_h2};
+    Real heating =
+        terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<Real>(cd).heating;
+    heating += terms::TermList<terms::PEHeating>::Sum<Real>(
+                   terms::PEState<Real>{c.chi, c.s.zd, T, n_e}).heating;
+    heating += terms::TermList<terms::H2FormPumpHeating>::SumAnalytic(
+                   terms::H2HeatState<Real>{x_hi, x_h2, n_h, sub.kgr*n_h, k_ph_h2}, T, 0)
+                   .heating;
     // non-hydrogen cold-gas cooling (fine-structure, CO, nebular, grain recombination,
     // gas-dust), handed to CIE above temp_hot0
-    Real other = Thermo::CoolingCII(sub.x_cii, n_hi, n_h2, n_e, T);
-    other += Thermo::CoolingCI(sub.x_ci, n_hi, n_h2, n_e, T);
-    other += Thermo::CoolingOI(sub.x_oi, n_hi, n_h2, n_e, T);
+    Real other = terms::FineStructure::SumAnalytic(
+                     terms::FineStructureState{sub.x_cii, sub.x_ci, sub.x_oi, n_hi, n_h2,
+                                               n_e, true},
+                     T, 0).cooling_other;
     if (sub.x_co > 0.0) {
       other += terms::TermList<terms::CORotational>::Sum<Real>(
                    terms::COState<Real>{sub.x_co, n_hi, n_h2, n_e, n_h, T, c.grad_v,
