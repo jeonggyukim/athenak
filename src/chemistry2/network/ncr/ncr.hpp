@@ -507,14 +507,19 @@ struct NCRNetwork {
     if (c.s.nebular && T < c.s.temp_hot1) {
       other += ionized::CoolingNebular(x_e, y[IH_PLUS], n_h, T, c.s.zg);
     }
-    other += Thermo::CoolingRec(c.s.zd, T, n_e, c.chi);
+    const terms::DustState<Real> ds{T, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
+                                    c.s.alpha_gd};
+    other += terms::TermList<terms::GrainRecCooling>::Sum<Real>(ds).cooling_other;
     if (c.s.dust_cooling) {
-      other += dust::GasToDust(n_h, T, c.s.temp_dust, c.s.zd, c.s.alpha_gd);
+      other += terms::TermList<terms::GasDust>::Sum<Real>(ds).cooling_other;
     }
     // hydrogen cooling: Ly-alpha, H2 rovibrational lines, H II recombination and
     // free-free, H2 collisional dissociation, H I collisional ionization
     Real cooling = 0.0;
-    if (T > 3.0e3) cooling += Thermo::CoolingLya(x_hi, n_e, T);
+    if (T > 3.0e3) {
+      cooling += terms::TermList<terms::LymanAlpha>::SumAnalytic(
+                     terms::LymanAlphaState{x_hi, n_e}, T, 0).cooling_h;
+    }
     if (c.s.h2_rovib_cooling) {
       const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*y[IH_PLUS], n_e};
       cooling += terms::H2RovibrationalAt(

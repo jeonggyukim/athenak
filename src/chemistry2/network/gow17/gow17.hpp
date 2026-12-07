@@ -353,7 +353,8 @@ struct GOW17Network {
       const terms::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
                                          T_cap <= 1.0e6};
       cooling = terms::FineStructure::SumAnalytic(fs, T_cap, 0).cooling_other;
-      const Real c_lya = Thermo::CoolingLya(g.h, n_e, T);
+      const Real c_lya = terms::TermList<terms::LymanAlpha>::SumAnalytic(
+                             terms::LymanAlphaState{g.h, n_e}, T, 0).cooling_h;
       cooling += c_lya;
       cooling_h += c_lya;
       cooling += terms::TermList<terms::CORotational>::Sum<Real>(
@@ -365,7 +366,9 @@ struct GOW17Network {
         cooling += terms::H2RovibrationalAt(
             terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h, T_cap);
       }
-      cooling += Thermo::CoolingRec(c.s.zd, T_cap, n_e, c.g0);
+      cooling += terms::TermList<terms::GrainRecCooling>::Sum<Real>(
+                     terms::DustState<Real>{T_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
+                                            c.s.alpha_gd}).cooling_other;
       cooling += Thermo::CoolingH2diss(g.h, y[IH2], r.k2[gow17::I2_H2_H],
                                        r.k2[gow17::I2_H2_H2]);
       const Real c_hi = Thermo::CoolingHIion(g.h, g.e, r.k2[gow17::I2_H_E]);
@@ -381,7 +384,9 @@ struct GOW17Network {
         cooling += c.s.chi_he_erg*r.k2[gow17::I2_HE_E]*g.e*g.he;
       }
       if (c.s.dust_cooling) {
-        cooling += dust::GasToDust(n_h, T, c.s.temp_dust, c.s.zd, c.s.alpha_gd);
+        cooling += terms::TermList<terms::GasDust>::Sum<Real>(
+                       terms::DustState<Real>{T, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
+                                              c.s.alpha_gd}).cooling_other;
       }
     }
     if (c.s.hot && T > c.s.temp_hot0) {
