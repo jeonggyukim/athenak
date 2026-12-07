@@ -486,7 +486,8 @@ struct GOW17Network {
       const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
       heating =
           terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
-      heating += Thermo::HeatingPE(c.g0, c.s.zd, Ts, n_h*g.e);
+      heating += terms::TermList<terms::PEHeating>::Sum<S>(
+                     terms::PEState<S>{c.g0, c.s.zd, Ts, n_h*g.e}).heating;
       heating += Thermo::HeatingH2grFrom(g.h, y[IH2], n_h, kgr, k_h2_photo, geff);
       heating += Thermo::HeatingH2pumpFrom(g.h, y[IH2], n_h, k_h2_photo, geff);
     }

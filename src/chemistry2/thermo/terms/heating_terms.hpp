@@ -46,6 +46,27 @@ struct H2DissHeating {
   }
 };
 
+//! State read by the photoelectric heating term; T carries d/dT when S is dual
+template <class S>
+struct PEState {
+  Real g0;   // FUV radiation field [Draine units]
+  Real zd;   // dust abundance relative to solar
+  S T;       // temperature [K]
+  Real n_e;  // electron density [cm^-3]
+};
+
+//! Grain photoelectric heating [erg s^-1 per H]
+struct PEHeating {
+  static constexpr int NCOL = 0;
+  static constexpr Kind KIND = Kind::HEATING;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    return Thermo::HeatingPE(st.g0, st.zd, st.T, st.n_e);
+  }
+};
+
 }  // namespace terms
 }  // namespace chemistry2
 
