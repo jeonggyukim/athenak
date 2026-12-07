@@ -166,44 +166,6 @@ KOKKOS_INLINE_FUNCTION S RowCoef(const RowTable &t, const Slot &s, const Real dw
   }
 }
 
-//! The temperature-only coefficients of the cooling terms, at T_cap
-template <class S>
-struct GOW17ThermoCoefficients {
-  Thermo::CIIRateCoefficientsT<S> cii;
-  S cii_boltz;
-  Thermo::CIRateCoefficientsT<S> ci;
-  S ci_boltz[3];
-  Thermo::OIRateCoefficientsT<S> oi;
-  S oi_boltz[3];
-};
-
-// the fine-structure cooling coefficients at T from the table rows s (with d/dT when S
-// is dual)
-template <class S>
-KOKKOS_INLINE_FUNCTION GOW17ThermoCoefficients<S> LookupThermo(const RowTable &t,
-                                                               const Slot &s,
-                                                               const Real dw_dT) {
-  auto at = [&](const int c) { return RowCoef<S>(t, s, dw_dT, c); };
-  GOW17ThermoCoefficients<S> c;
-  c.cii.k10e = at(C_CII);
-  c.cii.k10HI = at(C_CII + 1);
-  c.cii.k10H2 = at(C_CII + 2);
-  c.cii_boltz = at(C_CII_BOLTZ);
-  S *ci[9] = {&c.ci.k10HI, &c.ci.k20HI, &c.ci.k21HI, &c.ci.k10H2, &c.ci.k20H2,
-              &c.ci.k21H2, &c.ci.k10e, &c.ci.k20e, &c.ci.k21e};
-  S *oi[9] = {&c.oi.k10HI, &c.oi.k20HI, &c.oi.k21HI, &c.oi.k10H2, &c.oi.k20H2,
-              &c.oi.k21H2, &c.oi.k10e, &c.oi.k20e, &c.oi.k21e};
-  for (int i = 0; i < 9; ++i) {
-    *ci[i] = at(C_CI + i);
-    *oi[i] = at(C_OI + i);
-  }
-  for (int i = 0; i < 3; ++i) {
-    c.ci_boltz[i] = at(C_CI_BOLTZ + i);
-    c.oi_boltz[i] = at(C_OI_BOLTZ + i);
-  }
-  return c;
-}
-
 }  // namespace gow17
 }  // namespace chemistry2
 

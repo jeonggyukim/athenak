@@ -6,8 +6,8 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file atomic_terms.hpp
-//! \brief Fine-structure cooling terms for TermList. Their columns are read at the
-//!        capped temperature T_cap.
+//! \brief Fine-structure cooling terms for TermList, read at the table slot the
+//!        chemical network passes (GOW17: the capped temperature).
 
 #include "chemistry2/thermo/terms/term_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
