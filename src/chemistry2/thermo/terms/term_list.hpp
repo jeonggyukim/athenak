@@ -10,7 +10,7 @@
 //!        static members only:
 //!          NCOL                       temperature-only columns it owns
 //!          KIND                       Kind::HEATING, COOLING_HYDROGEN or COOLING_OTHER
-//!          Columns(T, c)              fills its NCOL columns at temperature T
+//!          Columns(T, ctx, c)         fills its NCOL columns at temperature T
 //!          Rate<S>(st, col)           erg s^-1 per H, from the state and its columns
 //!        With S = dual::Dual, Rate returns d/dT at fixed species from the row
 //!        difference of the columns. The list sums the terms by kind in one fold.
@@ -69,8 +69,10 @@ struct TermList {
   }
 
   //! All columns at temperature T, from column base of row c (table build)
-  KOKKOS_INLINE_FUNCTION static void Columns(const Real temp, Real *c) {
-    ColumnsImpl(temp, c, std::make_integer_sequence<int, NTERM>{});
+  //! ctx carries the network's temperature-only rates a column needs (alpha_B)
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real temp, const Ctx &ctx, Real *c) {
+    ColumnsImpl(temp, ctx, c, std::make_integer_sequence<int, NTERM>{});
   }
 
   //! Sum of the terms by kind; table columns start at base
@@ -87,10 +89,11 @@ struct TermList {
   template <int I>
   using Term = std::tuple_element_t<I, std::tuple<Ts...>>;
 
-  template <int... I>
-  KOKKOS_INLINE_FUNCTION static void ColumnsImpl(const Real temp, Real *c,
+  template <class Ctx, int... I>
+  KOKKOS_INLINE_FUNCTION static void ColumnsImpl(const Real temp, const Ctx &ctx,
+                                                 Real *c,
                                                  std::integer_sequence<int, I...>) {
-    (Term<I>::Columns(temp, c + Offset<I>()), ...);
+    (Term<I>::Columns(temp, ctx, c + Offset<I>()), ...);
   }
 
   template <class S, class St, int... I>

@@ -113,8 +113,11 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
   v[C_LYA] = fac;
   v[C_LYA + 1] = fac*Kokkos::exp(-11.84/T4);
   for (int k = 0; k < hot::NCOL; ++k) v[C_CIE + k] = 0.0;  // FillCIE
-  terms::TermList<terms::HIIFreeFree>::Columns(T, &v[C_HII_FF]);
-  v[C_HII_REC] = ionized::HIIRecombinationEnergy(T)*tr.k2[I2_HP_E];
+  struct {
+    Real alpha_b;
+  } ctx{tr.k2[I2_HP_E]};
+  static_assert(C_HII_REC == C_HII_FF + 1);
+  terms::HIICooling::Columns(T, ctx, &v[C_HII_FF]);
   for (int c = 0; c < N_COLS; ++c) row[c] = v[c];
 }
 

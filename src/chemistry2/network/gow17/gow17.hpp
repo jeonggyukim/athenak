@@ -545,14 +545,9 @@ struct GOW17Network {
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {
-        // free-free from the term list, recombination still inline
-        struct {
-          Real n_h, x_e, x_hii;
-        } st{n_h, g.e, y[IH_PLUS]};
+        const terms::IonizedState st{n_h, g.e, y[IH_PLUS]};
         const S c_hii =
-            terms::TermList<terms::HIIFreeFree>::Sum<S>(st, tab, s_t, dw_t,
-                                                        gow17::C_HII_FF).cooling_h +
-            col(gow17::C_HII_REC)*(n_h*g.e*y[IH_PLUS]);
+            terms::HIICooling::Sum<S>(st, tab, s_t, dw_t, gow17::C_HII_FF).cooling_h;
         cooling += c_hii;
         cooling_h += c_hii;
       }
