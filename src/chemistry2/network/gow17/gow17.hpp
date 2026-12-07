@@ -71,7 +71,7 @@ struct GOW17Network {
   // updated with CO; H2+ after H2, so that it matches the new H2.
   using UpdateOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH3_PLUS, IH_PLUS,
                                             IO_PLUS, IC_PLUS, ICO, IH2, IH2_PLUS>;
-  using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO>;
+  using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX>;
 
   struct Settings {
     Real zd, x_he, x_c, x_o, x_si;
