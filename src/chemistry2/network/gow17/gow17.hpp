@@ -33,6 +33,7 @@
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/terms/atomic_terms.hpp"
+#include "chemistry2/thermo/terms/dust_terms.hpp"
 #include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
@@ -522,7 +523,10 @@ struct GOW17Network {
               col_cap(gow17::C_MOS + 2), col_cap(gow17::C_MOS + 3));
         }
       }
-      cooling += Thermo::CoolingRec(c.s.zd, Ts_cap, n_e, c.g0);
+      cooling += terms::TermList<terms::GrainRecCooling>::Sum<S>(
+                     terms::DustState<S>{Ts_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
+                                         c.s.alpha_gd})
+                     .cooling_other;
       S k_h2_h = r.k2[gow17::I2_H2_H], k_h2_h2 = r.k2[gow17::I2_H2_H2];
       S k_h_e = r.k2[gow17::I2_H_E];
       if constexpr (DERIV) {
@@ -558,7 +562,10 @@ struct GOW17Network {
         cooling += c.s.chi_he_erg*k_he_e*(g.e*g.he);
       }
       if (c.s.dust_cooling) {
-        cooling += dust::GasToDust(n_h, Ts, c.s.temp_dust, c.s.zd, c.s.alpha_gd);
+        cooling += terms::TermList<terms::GasDust>::Sum<S>(
+                       terms::DustState<S>{Ts, n_h, n_h*g.e, c.g0, c.s.zd,
+                                           c.s.temp_dust, c.s.alpha_gd})
+                       .cooling_other;
       }
     }
     if (c.s.hot && T > c.s.temp_hot0) {

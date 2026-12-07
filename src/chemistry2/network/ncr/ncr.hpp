@@ -36,6 +36,7 @@
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/terms/atomic_terms.hpp"
+#include "chemistry2/thermo/terms/dust_terms.hpp"
 #include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
@@ -635,9 +636,11 @@ struct NCRNetwork {
       const S f_red = 1.0/(1.0 + 0.12*dual::pow(x_e*n_h*1e-2, 0.38 - 0.12*l));
       other += col(ncr::C_NEB)*f_red*(3.677602203699553e-21*c.s.zg*x_hii*x_e*n_h);
     }
-    other += Thermo::CoolingRec(c.s.zd, Ts, n_e, c.chi);
+    const terms::DustState<S> ds{Ts,     n_h,           n_e,         c.chi,
+                                 c.s.zd, c.s.temp_dust, c.s.alpha_gd};
+    other += terms::TermList<terms::GrainRecCooling>::Sum<S>(ds).cooling_other;
     if (c.s.dust_cooling) {
-      other += dust::GasToDust(n_h, Ts, c.s.temp_dust, c.s.zd, c.s.alpha_gd);
+      other += terms::TermList<terms::GasDust>::Sum<S>(ds).cooling_other;
     }
     S cooling = 0.0;
     if (T > 3.0e3) {
