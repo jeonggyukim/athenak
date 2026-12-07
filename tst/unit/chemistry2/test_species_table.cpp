@@ -59,6 +59,8 @@ static_assert(chemistry2::SpeciesIndex(GOW17Rows::rows, "HCO+") == IHCO_PLUS);
 static_assert(chemistry2::SpeciesIndex(GOW17Rows::rows, "CHx") == ICHX);
 static_assert(chemistry2::SpeciesIndex(GOW17Rows::rows, "e-") == -1);
 static_assert(chemistry2::AnyCharged(GOW17Rows::rows));
+static_assert(chemistry2::Species("Mg+").Charge(1).Mg(1).comp[chemistry2::ELEM_MG] == 1);
+static_assert(chemistry2::Species("Fe+").Charge(1).Fe(1).comp[chemistry2::ELEM_FE] == 1);
 
 constexpr Real X_HE = 0.1, X_C = 1.6e-4, X_O = 3.2e-4, X_SI = 1.7e-6;
 

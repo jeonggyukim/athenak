@@ -26,7 +26,7 @@ namespace chemistry2 {
 
 // Elements of GOW17, NCR and the planned ion sets. Add one when an ion set needs it.
 enum Element : int {ELEM_H, ELEM_HE, ELEM_C, ELEM_N, ELEM_O, ELEM_SI, ELEM_S, ELEM_NE,
-                    NELEM};
+                    ELEM_MG, ELEM_FE, NELEM};
 
 //! \brief One stored species: its output name, its charge in units of e and the number
 //!        of atoms of each element it contains.
@@ -56,6 +56,8 @@ struct SpeciesRow {
   constexpr SpeciesRow Si(int n) const { return Atoms(ELEM_SI, n); }
   constexpr SpeciesRow S(int n) const { return Atoms(ELEM_S, n); }
   constexpr SpeciesRow Ne(int n) const { return Atoms(ELEM_NE, n); }
+  constexpr SpeciesRow Mg(int n) const { return Atoms(ELEM_MG, n); }
+  constexpr SpeciesRow Fe(int n) const { return Atoms(ELEM_FE, n); }
 };
 
 constexpr SpeciesRow Species(std::string_view name) {
