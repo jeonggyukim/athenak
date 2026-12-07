@@ -16,6 +16,7 @@
 #include "units/units.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/util/row_table.hpp"
 
 namespace chemistry2 {
