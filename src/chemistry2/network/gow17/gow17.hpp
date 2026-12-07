@@ -357,11 +357,10 @@ struct GOW17Network {
       const Real c_lya = Thermo::CoolingLya(g.h, n_e, T);
       cooling += c_lya;
       cooling_h += c_lya;
-      const Real vth = Kokkos::sqrt(2.*units::Units::k_boltzmann_cgs*T_cap/
-                                    units::Units::CO_mass_cgs);
-      const Real grad_eff = Kokkos::fmax(c.grad_v, vth/c.s.leff_co_max);
-      const Real n_co_eff = n_h*y[ICO]/grad_eff;
-      cooling += Thermo::CoolingCOR(y[ICO], n_hi, n_h2, n_e, T_cap, n_co_eff);
+      cooling += terms::TermList<terms::CORotational>::Sum<Real>(
+                     terms::COState<Real>{y[ICO], n_hi, n_h2, n_e, n_h, T_cap, c.grad_v,
+                                          c.s.leff_co_max})
+                     .cooling_other;
       if (c.s.h2_rovib_cooling) {
         if (!c.s.h2_cooling_moseley) {
           cooling += Thermo::CoolingH2(y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e,

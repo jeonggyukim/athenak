@@ -6,7 +6,8 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file molecular_terms.hpp
-//! \brief H2 rovibrational cooling terms for TermList. KIND is COOLING_OTHER; a chemical
+//! \brief H2 rovibrational, H2 collisional dissociation and CO rotational cooling terms
+//!        for TermList. KIND is COOLING_OTHER; a chemical
 //!        network that keeps H2 cooling out of the hot-gas blend adds the value to its
 //!        hydrogen sum itself.
 

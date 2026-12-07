@@ -491,10 +491,10 @@ struct NCRNetwork {
     other += Thermo::CoolingCI(sub.x_ci, n_hi, n_h2, n_e, T);
     other += Thermo::CoolingOI(sub.x_oi, n_hi, n_h2, n_e, T);
     if (sub.x_co > 0.0) {
-      const Real vth = Kokkos::sqrt(2.*units::Units::k_boltzmann_cgs*T/
-                                    units::Units::CO_mass_cgs);
-      const Real grad_eff = Kokkos::fmax(c.grad_v, vth/c.s.leff_co_max);
-      other += Thermo::CoolingCOR(sub.x_co, n_hi, n_h2, n_e, T, n_h*sub.x_co/grad_eff);
+      other += terms::TermList<terms::CORotational>::Sum<Real>(
+                   terms::COState<Real>{sub.x_co, n_hi, n_h2, n_e, n_h, T, c.grad_v,
+                                        c.s.leff_co_max})
+                   .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {
       other += ionized::CoolingNebular(x_e, y[IH_PLUS], n_h, T, c.s.zg);
