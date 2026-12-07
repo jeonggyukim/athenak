@@ -6,11 +6,11 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file network_solver_table.hpp
-//! \brief The table of (chemical network, solver) pairs chemistry2 is built with.
+//! \brief The table of (chemical network, solver) combinations chemistry2 is built with.
 //!
-//!   The input names are turned into a row index once, by FindPair; CallWithPair calls a
-//!   function with the pair of that row, on the host, once per task call. A pair not
-//!   listed in NetworkSolverTable is not compiled.
+//!   The input names are turned into a row index once, by FindRow; CallWithRow calls a
+//!   function with the NetworkSolver of that row, on the host, once per task call. A
+//!   combination not listed in NetworkSolverTable is not compiled.
 
 #include <string>
 #include <string_view>
@@ -26,30 +26,30 @@
 
 namespace chemistry2 {
 
-template <class Net, template <class> class SolverOf>
-struct NetworkSolverPair {
-  using Network = Net;
-  using Solver = SolverOf<Net>;
+//! One row of the table: a chemical network and the solver that integrates it
+template <class ChemicalNetwork, template <class> class SolverFor>
+struct NetworkSolver {
+  using Network = ChemicalNetwork;
+  using Solver = SolverFor<ChemicalNetwork>;
 };
 
-//! Short name for NetworkSolverPair
-template <class Net, template <class> class SolverOf>
-using Pair = NetworkSolverPair<Net, SolverOf>;
-
 using NetworkSolverTable =
-    std::tuple<Pair<H2, SemiImplicit>, Pair<GOW17, SemiImplicit>,
-               Pair<GOW17Analytic, SemiImplicit>, Pair<GOW17, KokkosBDF>,
-               Pair<NCR, SemiImplicit>, Pair<NCRAnalytic, SemiImplicit>,
-               Pair<NCROxygen<2>, SemiImplicit>>;
+    std::tuple<NetworkSolver<H2, SemiImplicit>,
+               NetworkSolver<GOW17, SemiImplicit>,
+               NetworkSolver<GOW17Analytic, SemiImplicit>,
+               NetworkSolver<GOW17, KokkosBDF>,
+               NetworkSolver<NCR, SemiImplicit>,
+               NetworkSolver<NCRAnalytic, SemiImplicit>,
+               NetworkSolver<NCROxygen<2>, SemiImplicit>>;
 
-constexpr int NUM_PAIRS = static_cast<int>(std::tuple_size_v<NetworkSolverTable>);
+constexpr int NUM_ROWS = static_cast<int>(std::tuple_size_v<NetworkSolverTable>);
 
 namespace table_detail {
 template <std::size_t I>
 using Row = std::tuple_element_t<I, NetworkSolverTable>;
 
 template <std::size_t... I>
-int FindPair(std::string_view net, std::string_view solver, std::index_sequence<I...>) {
+int FindRow(std::string_view net, std::string_view solver, std::index_sequence<I...>) {
   int found = -1;
   ((found = (found < 0 && Row<I>::Network::NAME == net && Row<I>::Solver::NAME == solver)
                 ? static_cast<int>(I) : found), ...);
@@ -72,31 +72,31 @@ int SpeciesCount(std::string_view net, std::index_sequence<I...>) {
 }
 
 template <class F, std::size_t... I>
-bool CallWithPair(int idx, F &&f, std::index_sequence<I...>) {
+bool CallWithRow(int idx, F &&f, std::index_sequence<I...>) {
   return ((idx == static_cast<int>(I) ? (f(Row<I>{}), true) : false) || ...);
 }
 }  // namespace table_detail
 
-//! Row of the pair (chemical network, solver) in NetworkSolverTable, or -1
-inline int FindPair(std::string_view net, std::string_view solver) {
-  return table_detail::FindPair(net, solver, std::make_index_sequence<NUM_PAIRS>{});
+//! Row of (chemical network, solver) in NetworkSolverTable, or -1
+inline int FindRow(std::string_view net, std::string_view solver) {
+  return table_detail::FindRow(net, solver, std::make_index_sequence<NUM_ROWS>{});
 }
 
 //! Number of stored species of the chemical network called net, or -1 if none is listed
 inline int SpeciesCount(std::string_view net) {
-  return table_detail::SpeciesCount(net, std::make_index_sequence<NUM_PAIRS>{});
+  return table_detail::SpeciesCount(net, std::make_index_sequence<NUM_ROWS>{});
 }
 
-//! The listed pairs, "network + solver, ..."
+//! The listed rows, "network + solver, ..."
 inline std::string List() {
-  return table_detail::List(std::make_index_sequence<NUM_PAIRS>{});
+  return table_detail::List(std::make_index_sequence<NUM_ROWS>{});
 }
 
-//! Call f(NetworkSolverPair{}) for the pair in row idx; false if there is none
+//! Call f(NetworkSolver{}) for row idx; false if there is none
 template <class F>
-bool CallWithPair(int idx, F &&f) {
-  return table_detail::CallWithPair(idx, std::forward<F>(f),
-                                    std::make_index_sequence<NUM_PAIRS>{});
+bool CallWithRow(int idx, F &&f) {
+  return table_detail::CallWithRow(idx, std::forward<F>(f),
+                                   std::make_index_sequence<NUM_ROWS>{});
 }
 
 }  // namespace chemistry2

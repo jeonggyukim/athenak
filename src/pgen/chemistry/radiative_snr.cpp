@@ -62,14 +62,14 @@ SpeciesInfo spec;
 int first_scalar = 0;
 Real mu_h = 1.4;
 
-// look up the species table of the network/solver pair selected in <chemistry2>
+// look up the species table of the chemical network selected in <chemistry2>
 SpeciesInfo GetSpecies(ParameterInput *pin) {
   const std::string net = pin->GetString("chemistry2", "network");
   const std::string solver = pin->GetOrAddString("chemistry2", "ode_solver",
                                                  "semi_implicit");
   SpeciesInfo s;
-  chemistry2::CallWithPair(chemistry2::FindPair(net, solver), [&](auto pair) {
-    using N = typename decltype(pair)::Network;
+  chemistry2::CallWithRow(chemistry2::FindRow(net, solver), [&](auto network_solver) {
+    using N = typename decltype(network_solver)::Network;
     s.nspec = N::NSPEC;
     for (int n = 0; n < N::NSPEC; ++n) {
       s.name.emplace_back(N::rows[n].name);

@@ -68,16 +68,16 @@ class Chemistry2 {
   std::string SpeciesName(int n) const;
   Real MuH() const { return mu_h_; }
 
-  //! Advance the chemistry of every cell of the pack over dt with one registered pair
-  template <class Pair>
+  //! Advance the chemistry of every cell of the pack over dt with one NetworkSolver row
+  template <class NetworkAndSolver>
   void Update(Real t, Real dt);
-  //! Advance the chemistry of every cell over dt with the active pair (outside the task
+  //! Advance the chemistry of every cell over dt with the active row (outside the task
   //! list, e.g. to equilibrate an initial state)
   void Advance(Real dt);
-  //! Solve every cell of the pack to equilibrium with one registered semi-implicit pair
-  template <class Pair>
+  //! Solve every cell of the pack to equilibrium with one semi-implicit NetworkSolver row
+  template <class NetworkAndSolver>
   EquilibriumStats EquilibrateCells(const EquilibriumSettings &q);
-  //! Solve every cell to equilibrium with the active pair (semi-implicit only), e.g. to
+  //! Solve every cell to equilibrium with the active row (semi-implicit only), e.g. to
   //! set an initial state; the counts are summed (maxed) over ranks
   EquilibriumStats Equilibrate(const EquilibriumSettings &q);
 
@@ -103,7 +103,7 @@ class Chemistry2 {
   const int nscalars_;      // number of species (passive scalars) of the network
   const int first_scalar_;  // index of the first species in w0/u0
   const Real mu_h_;         // mean mass per H nucleus [m_H]
-  const int active_;  // row of the (network, solver) pair in NetworkSolverTable
+  const int active_;  // row of the (network, solver) combination in NetworkSolverTable
   const UnitFactors units_;  // code units <-> cgs, n_H per code density
   const SemiImplicitSettings semi_implicit_;
   const KokkosBDFSettings kokkos_bdf_;

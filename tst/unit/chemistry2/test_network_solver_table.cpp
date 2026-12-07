@@ -20,23 +20,23 @@ int main(int argc, char *argv[]) {
   unit::Report report;
 
   // network-solver table
-  report.Expect(chemistry2::FindPair("H2", "semi_implicit") == 0,
+  report.Expect(chemistry2::FindRow("H2", "semi_implicit") == 0,
                 "Find H2 + semi_implicit");
-  report.Expect(chemistry2::FindPair("H2", "kokkos_BDF") == -1,
+  report.Expect(chemistry2::FindRow("H2", "kokkos_BDF") == -1,
                 "unknown solver gives -1");
-  report.Expect(chemistry2::FindPair("GOW17", "semi_implicit") == 1,
+  report.Expect(chemistry2::FindRow("GOW17", "semi_implicit") == 1,
                 "Find GOW17 + semi_implicit");
-  report.Expect(chemistry2::FindPair("NCR", "semi_implicit") == 4,
+  report.Expect(chemistry2::FindRow("NCR", "semi_implicit") == 4,
                 "Find NCR + semi_implicit");
-  report.Expect(chemistry2::FindPair("NL99", "semi_implicit") == -1,
+  report.Expect(chemistry2::FindRow("NL99", "semi_implicit") == -1,
                 "unknown network gives -1");
-  report.Expect(chemistry2::FindPair("h2", "semi_implicit") == -1,
+  report.Expect(chemistry2::FindRow("h2", "semi_implicit") == -1,
                 "names are case-sensitive");
-  report.Expect(chemistry2::FindPair("GOW17_analytic", "semi_implicit") == 2,
+  report.Expect(chemistry2::FindRow("GOW17_analytic", "semi_implicit") == 2,
                 "Find GOW17_analytic + semi_implicit");
-  report.Expect(chemistry2::FindPair("GOW17", "kokkos_BDF") == 3,
+  report.Expect(chemistry2::FindRow("GOW17", "kokkos_BDF") == 3,
                 "Find GOW17 + kokkos_BDF");
-  report.Expect(chemistry2::FindPair("NCR_analytic", "semi_implicit") == 5,
+  report.Expect(chemistry2::FindRow("NCR_analytic", "semi_implicit") == 5,
                 "Find NCR_analytic + semi_implicit");
   report.Expect(chemistry2::List() == "H2 + semi_implicit, GOW17 + semi_implicit, "
                                       "GOW17_analytic + semi_implicit, "
@@ -51,18 +51,18 @@ int main(int argc, char *argv[]) {
                 chemistry2::SpeciesCount("NL99") == -1, "SpeciesCount");
 
   bool called_h2 = false;
-  const bool found = chemistry2::CallWithPair(0, [&](auto pair) {
-    using P = decltype(pair);
-    called_h2 = std::is_same_v<typename P::Network, chemistry2::H2> &&
-                std::is_same_v<typename P::Solver,
+  const bool found = chemistry2::CallWithRow(0, [&](auto network_solver) {
+    using NS = decltype(network_solver);
+    called_h2 = std::is_same_v<typename NS::Network, chemistry2::H2> &&
+                std::is_same_v<typename NS::Solver,
                                chemistry2::SemiImplicit<chemistry2::H2>>;
   });
   report.Expect(found && called_h2,
-                "CallWithPair(0) calls f with the H2 + semi_implicit pair");
+                "CallWithRow(0) calls f with H2 + semi_implicit");
   bool called = false;
-  report.Expect(!chemistry2::CallWithPair(chemistry2::NUM_PAIRS,
-                                          [&](auto) { called = true; }) && !called,
-                "CallWithPair of a row past the table calls nothing");
+  report.Expect(!chemistry2::CallWithRow(chemistry2::NUM_ROWS,
+                                         [&](auto) { called = true; }) && !called,
+                "CallWithRow of a row past the table calls nothing");
 
   // Unit factors: each factor times its inverse is 1 to rounding
   const chemistry2::UnitFactors u =

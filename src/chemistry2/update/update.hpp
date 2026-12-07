@@ -54,33 +54,33 @@ KOKKOS_INLINE_FUNCTION Real VelocityGradient(const DvceArray5D<Real> &w0, int m,
   return 0.5*sum/n_dim;
 }
 
-// the settings of network Net among those read from <chemistry2>
-template <class Net>
-const typename Net::Settings &SettingsOf(const NetworkSettings &s) {
-  if constexpr (std::is_same_v<Net, H2>) {
+// the settings of chemical network Network among those read from <chemistry2>
+template <class Network>
+const typename Network::Settings &SettingsOf(const NetworkSettings &s) {
+  if constexpr (std::is_same_v<Network,H2>) {
     return s.h2;
-  } else if constexpr (std::is_same_v<Net, GOW17>) {
+  } else if constexpr (std::is_same_v<Network,GOW17>) {
     return s.gow17;
-  } else if constexpr (std::is_same_v<Net, GOW17Analytic>) {
+  } else if constexpr (std::is_same_v<Network,GOW17Analytic>) {
     return s.gow17_analytic;
-  } else if constexpr (std::is_same_v<Net, NCR>) {
+  } else if constexpr (std::is_same_v<Network,NCR>) {
     return s.ncr;
-  } else if constexpr (std::is_same_v<Net, NCRAnalytic>) {
+  } else if constexpr (std::is_same_v<Network,NCRAnalytic>) {
     return s.ncr_analytic;
   } else {
-    static_assert(std::is_same_v<Net, NCROxygen<2>>,
+    static_assert(std::is_same_v<Network,NCROxygen<2>>,
                   "add the network's settings to SettingsOf");
     return s.ncr_oxygen;
   }
 }
 
 //! Advance the chemistry and internal energy of every active cell from t over dt with
-//! the network/solver pair Pair
-template <class Pair>
+//! the chemical network and solver of NetworkAndSolver (a NetworkSolverTable row)
+template <class NetworkAndSolver>
 void Chemistry2::Update(const Real t, const Real dt) {
-  using Net = typename Pair::Network;
-  using Solver = typename Pair::Solver;
-  constexpr int NSPEC = Net::NSPEC;
+  using Network = typename NetworkAndSolver::Network;
+  using Solver = typename NetworkAndSolver::Solver;
+  constexpr int NSPEC = Network::NSPEC;
 
   // copy everything the kernel needs into locals (captured by value on the device)
   const auto w0 = is_mhd_ ? pmy_pack_->pmhd->w0 : pmy_pack_->phydro->w0;
@@ -94,7 +94,7 @@ void Chemistry2::Update(const Real t, const Real dt) {
   } else {
     solver = semi_implicit_;
   }
-  const typename Net::Settings net = SettingsOf<Net>(networks_);
+  const typename Network::Settings net = SettingsOf<Network>(networks_);
   const InputSource inputs = inputs_;
 
   const auto &indcs = pmy_pack_->pmesh->mb_indcs;
@@ -113,7 +113,7 @@ void Chemistry2::Update(const Real t, const Real dt) {
     in.grad_v = VelocityGradient(w0, m, k, j, i, sizes(m), multi_d, three_d)*
                 inv_time_cgs;
     // the per-cell constants of the network (n_H, unit factors, fields), then the solve
-    const typename Net::Cell cell = Net::MakeCell(w0(m, IDN, k, j, i), gamma, net,
+    const typename Network::Cell cell = Network::MakeCell(w0(m, IDN, k, j, i), gamma, net,
                                                   units, in);
     Solver::Solve(solver, cell, t, dt, y, e);
     // store the new abundances and internal energy
@@ -122,13 +122,13 @@ void Chemistry2::Update(const Real t, const Real dt) {
   });
 }
 
-//! Solve every active cell to equilibrium with the semi-implicit pair Pair; returns the
-//! cells that did not converge and the largest substep count of those that did
-template <class Pair>
+//! Solve every active cell to equilibrium with NetworkAndSolver (semi-implicit); returns
+//! the cells that did not converge and the largest substep count of those that did
+template <class NetworkAndSolver>
 EquilibriumStats Chemistry2::EquilibrateCells(const EquilibriumSettings &q) {
-  using Net = typename Pair::Network;
-  using Solver = typename Pair::Solver;
-  constexpr int NSPEC = Net::NSPEC;
+  using Network = typename NetworkAndSolver::Network;
+  using Solver = typename NetworkAndSolver::Solver;
+  constexpr int NSPEC = Network::NSPEC;
 
   const auto w0 = is_mhd_ ? pmy_pack_->pmhd->w0 : pmy_pack_->phydro->w0;
   const Real gamma = is_mhd_ ? pmy_pack_->pmhd->peos->eos_data.gamma
@@ -136,7 +136,7 @@ EquilibriumStats Chemistry2::EquilibrateCells(const EquilibriumSettings &q) {
   const int first = first_scalar_;
   const UnitFactors units = units_;
   const SemiImplicitSettings solver = semi_implicit_;
-  const typename Net::Settings net = SettingsOf<Net>(networks_);
+  const typename Network::Settings net = SettingsOf<Network>(networks_);
   const InputSource inputs = inputs_;
 
   // one flat index over (m, k, j, i) of the active cells, for the reduction
@@ -158,8 +158,8 @@ EquilibriumStats Chemistry2::EquilibrateCells(const EquilibriumSettings &q) {
     Real e = w0(m, IEN, k + ks, j + js, i);
     // grad_v stays 0: no LVG escape term in an equilibrium
     const CellInputs in = inputs.Load(m, k + ks, j + js, i);
-    const typename Net::Cell cell = Net::MakeCell(w0(m, IDN, k + ks, j + js, i), gamma,
-                                                  net, units, in);
+    const typename Network::Cell cell =
+        Network::MakeCell(w0(m, IDN, k + ks, j + js, i), gamma, net, units, in);
     const int n = Solver::SolveToEquilibrium(solver, cell, q, y, e);
     if (n < 0) {
       nc += 1;

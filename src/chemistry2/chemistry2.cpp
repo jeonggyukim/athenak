@@ -31,10 +31,10 @@ namespace {
   std::exit(EXIT_FAILURE);
 }
 
-int ReadPair(ParameterInput *pin) {
+int ReadRow(ParameterInput *pin) {
   const std::string net = pin->GetString("chemistry2", "network");
   const std::string solver = pin->GetString("chemistry2", "ode_solver");
-  const int idx = FindPair(net, solver);
+  const int idx = FindRow(net, solver);
   if (idx < 0) {
     Fatal("<chemistry2> network = " + net + ", ode_solver = " + solver +
           " is not built; available: " + List());
@@ -63,7 +63,7 @@ Chemistry2::Chemistry2(MeshBlockPack *ppack, ParameterInput *pin)
       nscalars_(NumScalars(pin)),
       first_scalar_(FirstScalarIndex(ppack, pin, is_mhd_)),
       mu_h_(pin->GetOrAddReal("chemistry2", "mu_H", 1.4)),
-      active_(ReadPair(pin)),
+      active_(ReadRow(pin)),
       units_(ReadUnits(ppack, pin, mu_h_)),
       semi_implicit_(SemiImplicitSettings::Read(pin, "chemistry2")),
       kokkos_bdf_(KokkosBDFSettings::Read(pin, "chemistry2")),
@@ -93,24 +93,27 @@ int Chemistry2::NumScalars(ParameterInput *pin) {
 
 std::string Chemistry2::SpeciesName(const int n) const {
   std::string name;
-  CallWithPair(active_, [&](auto pair) {
-    using Net = typename decltype(pair)::Network;
-    name = "chem_" + std::string(Net::rows[n - first_scalar_].name);
+  CallWithRow(active_, [&](auto network_solver) {
+    using Network = typename decltype(network_solver)::Network;
+    name = "chem_" + std::string(Network::rows[n - first_scalar_].name);
   });
   return name;
 }
 
 void Chemistry2::Advance(const Real dt) {
-  CallWithPair(active_, [&](auto pair) { Update<decltype(pair)>(0.0, dt); });
+  CallWithRow(active_, [&](auto network_solver) {
+    Update<decltype(network_solver)>(0.0, dt);
+  });
 }
 
 EquilibriumStats Chemistry2::Equilibrate(const EquilibriumSettings &q) {
   EquilibriumStats st{0, 0};
-  CallWithPair(active_, [&](auto pair) {
-    using P = decltype(pair);
-    using Net = typename P::Network;
-    if constexpr (std::is_same_v<typename P::Solver, SemiImplicit<Net>>) {
-      st = EquilibrateCells<P>(q);
+  CallWithRow(active_, [&](auto network_solver) {
+    using NetworkAndSolver = decltype(network_solver);
+    using Network = typename NetworkAndSolver::Network;
+    if constexpr (std::is_same_v<typename NetworkAndSolver::Solver,
+                                 SemiImplicit<Network>>) {
+      st = EquilibrateCells<NetworkAndSolver>(q);
     } else {
       Fatal("Equilibrate needs ode_solver = semi_implicit");
     }
@@ -126,7 +129,9 @@ TaskStatus Chemistry2::UpdateTask(Driver *pdrive, int stage) {
   // The networks do not depend on t; integrating from 0 keeps the substep clock exact
   // when t is large compared with the substeps.
   const Real dt = pmy_pack_->pmesh->dt;
-  CallWithPair(active_, [&](auto pair) { Update<decltype(pair)>(0.0, dt); });
+  CallWithRow(active_, [&](auto network_solver) {
+    Update<decltype(network_solver)>(0.0, dt);
+  });
   return TaskStatus::complete;
 }
 
