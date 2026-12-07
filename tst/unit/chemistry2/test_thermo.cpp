@@ -20,8 +20,12 @@
 #include "chemistry/chemistry_utils.hpp"  // src/chemistry's thermo.hpp needs it first
 #include "chemistry/thermo/thermo.hpp"
 #include "chemistry2/thermo/thermo.hpp"
+#include "test_abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_O;
 
 using Old = chemistry::Thermo;
 using New = chemistry2::Thermo;
@@ -72,10 +76,10 @@ A Draw() {
   a.xH2 = U(0.0, 0.5);
   a.xHI = U(0.0, 1.0);
   a.xe = LogU(1e-8, 1.0);
-  a.xCII = LogU(1e-10, 1.6e-4);
-  a.xCI = LogU(1e-10, 1.6e-4);
-  a.xOI = LogU(1e-10, 3.2e-4);
-  a.xCO = LogU(1e-12, 1.6e-4);
+  a.xCII = LogU(1e-10, X_C);
+  a.xCI = LogU(1e-10, X_C);
+  a.xOI = LogU(1e-10, X_O);
+  a.xCO = LogU(1e-12, X_C);
   a.nH = LogU(1e-2, 1e6);
   a.ne = a.xe*a.nH;
   a.T = LogU(2.0, 1e8);

@@ -20,6 +20,7 @@
 #include "check.hpp"
 #include "chemistry2/network/network_config.hpp"
 #include "chemistry2/network/species_table.hpp"
+#include "test_abundances.hpp"
 
 using chemistry2::ELEM_C;
 using chemistry2::ELEM_H;
@@ -62,7 +63,10 @@ static_assert(chemistry2::AnyCharged(GOW17Rows::rows));
 static_assert(chemistry2::Species("Mg+").Charge(1).Mg(1).comp[chemistry2::ELEM_MG] == 1);
 static_assert(chemistry2::Species("Fe+").Charge(1).Fe(1).comp[chemistry2::ELEM_FE] == 1);
 
-constexpr Real X_HE = 0.1, X_C = 1.6e-4, X_O = 3.2e-4, X_SI = 1.7e-6;
+using test_abund::X_C;
+using test_abund::X_HE;
+using test_abund::X_O;
+using test_abund::X_SI;
 
 // Element budgets and electrons as src/chemistry/network/gow17.hpp writes them
 struct Ghosts {

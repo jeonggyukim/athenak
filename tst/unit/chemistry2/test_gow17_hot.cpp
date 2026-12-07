@@ -17,8 +17,14 @@
 #include "check.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/network/ncr/ncr_rates.hpp"
+#include "test_abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_HE;
+using test_abund::X_O;
+using test_abund::X_SI;
 using Net = chemistry2::GOW17;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
@@ -35,7 +41,7 @@ int main(int argc, char *argv[]) {
   const Real inf = Kokkos::Experimental::infinity_v<Real>;
   const Real t0 = 2.0e4, t1 = 3.5e4;
 
-  Net::Settings off{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
+  Net::Settings off{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                     3.0e20, true, false};
   off.he_coll_ion = false;
   off.table = g17::BuildGOW17Table(false, g17::ROWS_PER_OCTAVE, nullptr, &src);
@@ -55,11 +61,11 @@ int main(int argc, char *argv[]) {
   Real y[Net::NSPEC] = {};
   y[Net::IH_PLUS] = 1.0 - 1.0e-6;
   y[Net::IHE_PLUS] = 0.1;
-  y[Net::IC_PLUS] = 1.6e-4;
-  y[Net::IO_PLUS] = 3.2e-4;
-  y[Net::ISI_PLUS] = 1.7e-6;
+  y[Net::IC_PLUS] = X_C;
+  y[Net::IO_PLUS] = X_O;
+  y[Net::ISI_PLUS] = X_SI;
   y[Net::IH2] = 1.0e-12;
-  const Real x_e0 = 1.0 - 1.0e-6 + 0.1 + 1.6e-4 + 3.2e-4 + 1.7e-6;
+  const Real x_e0 = 1.0 - 1.0e-6 + X_HE + X_C + X_O + X_SI;
 
   // energy for a target T with the hot electrons: iterate e(T, x_e)
   auto energy_at = [&](const Net::Cell &c, const Real T) {
@@ -78,7 +84,7 @@ int main(int argc, char *argv[]) {
       Real yc[Net::NSPEC] = {};
       yc[Net::IH2] = 0.1;
       yc[Net::IH_PLUS] = 0.01;
-      yc[Net::IC_PLUS] = 1.6e-4;
+      yc[Net::IC_PLUS] = X_C;
       const Real e = n_h*chemistry2::Thermo::CvCold(0.1, 0.1, 0.01016, GAMMA)*T/U_ENERGY;
       const Real a = Net::Edot(yc, e, c_off, Net::Prepare(yc, e, c_off));
       const Real b = Net::Edot(yc, e, c_on, Net::Prepare(yc, e, c_on));
@@ -94,12 +100,13 @@ int main(int argc, char *argv[]) {
     const Real T_on = Net::RawTemperature(y, e, s_on.g.e, c_on);
     const Real w = hot::Weight<Real>(T_on, t0, t1);
     const Real xe_he = src.Eval(hot::XE_HE, T_on), xe_met = src.Eval(hot::XE_METAL, T_on);
-    const Real want_e = x_e0 + w*(std::fmax(0.0, xe_he - 0.1) +
-                                  std::fmax(0.0, xe_met - (1.6e-4 + 3.2e-4 + 1.7e-6)));
-    std::printf("  T %.3g K: w %.4f, x_e %.6f (tracked %.6f, want %.6f)\n", T_on, w,
-                s_on.g.e, x_e0, want_e);
+    // expected x_e: tracked electrons plus w times the CIE electrons beyond them
+    const Real x_e_expected = x_e0 + w*(std::fmax(0.0, xe_he - X_HE) +
+                                        std::fmax(0.0, xe_met - (X_C + X_O + X_SI)));
+    std::printf("  T %.3g K: w %.4f, x_e %.6f (tracked %.6f, expected %.6f)\n", T_on, w,
+                s_on.g.e, x_e0, x_e_expected);
     // row table against the source: 4.9e-5 measured at 1e5 K
-    report.ExpectNear(s_on.g.e, want_e, 1e-4, 0.0, "x_e = tracked + w CIE extra, T " +
+    report.ExpectNear(s_on.g.e, x_e_expected, 1e-4, 0.0, "x_e = tracked + w CIE extra, T " +
                       std::to_string(T));
     // grain recombination with the same electrons and T, before the hot weight
     {
@@ -157,7 +164,7 @@ int main(int argc, char *argv[]) {
     Net::Settings h_off = off, h_on = off;
     h_on.hii_cooling = true;
     using Ana = chemistry2::GOW17Analytic;
-    Ana::Settings a_off{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
+    Ana::Settings a_off{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                         3.0e20, true, false};
     a_off.he_coll_ion = false;
     Ana::Settings a_on = a_off;

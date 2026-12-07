@@ -38,6 +38,9 @@ inline constexpr ElementData ELEMENT_DATA[NELEM] = {
     {26, 55.845, 3.16e-5, 3.16e-5}, // Fe  7.50
 };
 
+//! Gas-phase n_X/n_H in cold and warm gas at Z_g = 1
+constexpr double XCold(const Element e) { return ELEMENT_DATA[e].x_cold; }
+
 }  // namespace chemistry2
 
 #endif  // CHEMISTRY2_UTIL_ELEMENTS_HPP_

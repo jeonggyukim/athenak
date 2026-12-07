@@ -16,8 +16,11 @@
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "test_abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
 using Net = chemistry2::NCRAnalytic;
 constexpr int NSPEC = Net::NSPEC;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
@@ -55,7 +58,7 @@ int main(int argc, char *argv[]) {
     Real y[NSPEC];
     y[Net::IH2] = 0.49*u(rng);
     y[Net::IH_PLUS] = (1.0 - 2.0*y[Net::IH2])*u(rng)*u(rng);
-    y[Net::IE] = y[Net::IH_PLUS] + 1.6e-4*u(rng);
+    y[Net::IE] = y[Net::IH_PLUS] + X_C*u(rng);
     const Net::Cell c = MakeCell(n_h, chi, xi);
     const Real e = Energy(y, n_h, T);
     const Net::Substep sub = Net::Prepare(y, e, c);
@@ -90,7 +93,7 @@ int main(int argc, char *argv[]) {
 
   // Long solves: atomic warm gas at n_H 1-1e3, chi 1, xi 2e-16, to 10 Myr
   for (const Real n_h : {1.0, 30.0, 1.0e3}) {
-    Real y[NSPEC] = {1e-6, 1e-4, 1e-4 + 1.6e-4};
+    Real y[NSPEC] = {1e-6, 1e-4, 1e-4 + X_C};
     Real e = Energy(y, n_h, 8.0e3);
     const Net::Cell c = MakeCell(n_h, 1.0, 2.0e-16);
     const int nsub = chemistry2::SemiImplicit<Net>::Solve(

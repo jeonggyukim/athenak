@@ -18,8 +18,14 @@
 #include "check.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "test_abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_HE;
+using test_abund::X_O;
+using test_abund::X_SI;
 using Net = chemistry2::GOW17;
 constexpr int NSPEC = Net::NSPEC;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
@@ -35,7 +41,7 @@ int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
   const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  Net::Settings st{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
+  Net::Settings st{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                    3.0e20, true, false};
   st.table = chemistry2::gow17::BuildGOW17Table(false);
   std::uniform_real_distribution<double> u(0.0, 1.0);
@@ -47,15 +53,15 @@ int main(int argc, char *argv[]) {
     const Real xi = LogU(1.0e-17, 1.0e-15), T = LogU(10.0, 1.0e6);
     Real y[NSPEC] = {};
     y[Net::IHE_PLUS] = 0.1*u(rng)*u(rng);
-    y[Net::IC_PLUS] = 1.6e-4*u(rng);
-    y[Net::ICO] = (1.6e-4 - y[Net::IC_PLUS])*u(rng);
+    y[Net::IC_PLUS] = X_C*u(rng);
+    y[Net::ICO] = (X_C - y[Net::IC_PLUS])*u(rng);
     y[Net::IHCO_PLUS] = 1e-9*u(rng);
     y[Net::ICHX] = 1e-8*u(rng);
     y[Net::IOHX] = 1e-7*u(rng);
     y[Net::IH2] = 0.5*u(rng);
     y[Net::IH_PLUS] = (1.0 - 2*y[Net::IH2])*u(rng)*u(rng);
     y[Net::IO_PLUS] = 1e-6*u(rng);
-    y[Net::ISI_PLUS] = 1.7e-6*u(rng);
+    y[Net::ISI_PLUS] = X_SI*u(rng);
     Real x_e = 0.0;
     for (int s = 0; s < NSPEC; ++s) x_e += Net::rows[s].charge*y[s];
     const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, x_e, GAMMA)*T/

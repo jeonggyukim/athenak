@@ -20,8 +20,12 @@
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr_oxygen.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "test_abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_HE;
 using Net = chemistry2::NCROxygen<2>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
@@ -48,7 +52,7 @@ int main(int argc, char *argv[]) {
   Real y[Net::NSPEC] = {};
   y[Net::IH2] = 1e-8;
   y[Net::IH_PLUS] = 0.1;
-  y[Net::IE] = 0.1 + 1.6e-4;
+  y[Net::IE] = X_HE + X_C;
   const Real T0 = 8.0e3;
   Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, y[Net::IE], GAMMA)*T0/
            U_ENERGY;

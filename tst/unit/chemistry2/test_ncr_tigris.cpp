@@ -23,8 +23,11 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
+#include "test_abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
 using Net = chemistry2::NCRAnalytic;  // the fits, as Tigris interp_mode 0
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
@@ -73,7 +76,7 @@ int main(int argc, char *argv[]) {
     for (int k = 0; k < 6; ++k) worst[k] = std::fmax(worst[k], Rel(got[k], ref[k]));
     // x_CO carries x_C,tot - x_C+, which cancels where carbon is all C+: compare on the
     // scale 2 x_H2 x_C,tot
-    worst[6] = std::fmax(worst[6], std::fabs(got[6] - ref[6])/(2.0*x_h2*1.6e-4 + 1e-300));
+    worst[6] = std::fmax(worst[6], std::fabs(got[6] - ref[6])/(2.0*x_h2*X_C + 1e-300));
     // heating and cooling: the shared GOW17 terms against Tigris NCR, reported only
     // until the NCR-only terms (P5b) are in
     const Net::HeatCool hc = Net::HeatingCooling(y, e, c, s);
