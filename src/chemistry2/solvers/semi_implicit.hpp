@@ -25,6 +25,8 @@
 //!   Cell, Substep, Prepare(y, e, cell), Edot(y, e, cell, sub), Rates<K>(y, e, cell, sub)
 //!   and Closures(y, y_n, cell).
 
+#include <cstdlib>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -41,13 +43,26 @@ struct SemiImplicitSettings {
   Real yfloor;         // abundance floor in the species timescale y/|f|
   int nsub_max;        // the last allowed substep takes the time left
   bool refresh_rates;  // recompute rates at the new temperature before the species
+  bool error_control = false;  // substeps from a local error estimate, not the limiter
+  Real rtol = 0.05;            // relative tolerance of the error estimate
+  Real atol = 1.0e-12;         // absolute tolerance of the error estimate (abundance)
 
   static SemiImplicitSettings Read(ParameterInput *pin, const std::string &block) {
-    return SemiImplicitSettings{
+    SemiImplicitSettings s{
         pin->GetOrAddReal(block, "semi_implicit_dt_sub_frac", 0.1),
         pin->GetOrAddReal(block, "semi_implicit_yfloor", 1.0e-12),
         pin->GetOrAddInteger(block, "semi_implicit_nsub_max", 100000),
         pin->GetOrAddBoolean(block, "semi_implicit_refresh_rates", true)};
+    const std::string mode = pin->GetOrAddString(block, "semi_implicit_step", "limiter");
+    if (mode != "limiter" && mode != "error") {
+      std::cout << "### FATAL ERROR in chemistry2: <" << block
+                << ">/semi_implicit_step must be limiter or error" << std::endl;
+      std::exit(EXIT_FAILURE);
+    }
+    s.error_control = (mode == "error");
+    s.rtol = pin->GetOrAddReal(block, "semi_implicit_rtol", 0.05);
+    s.atol = pin->GetOrAddReal(block, "semi_implicit_atol", 1.0e-12);
+    return s;
   }
 };
 
@@ -72,6 +87,7 @@ class SemiImplicit {
   KOKKOS_INLINE_FUNCTION static int Solve(const SemiImplicitSettings &s, const Cell &cell,
                                           const Real t_start, const Real dt, Real *y,
                                           Real &e) {
+    if (s.error_control) return SolveWithErrorControl(s, cell, t_start, dt, y, e);
     const Real t_end = t_start + dt;
     Real t_now = t_start;
     int n = 0;
@@ -162,6 +178,97 @@ class SemiImplicit {
   }
 
  private:
+  //! Solve with substeps from a local error estimate: the first substep comes from the
+  //! step limiter; after each one the error of every species and of e is estimated as
+  //!   est_k = |y1_k - y0_k - h f_k(y0)| / (2 (1 + h d_k))
+  //! (backward Euler, filtered by 1/(1 + h d_k)); a substep with
+  //! r = max_k est_k/(atol + rtol max(y0_k, y1_k)) > 1 is repeated shorter (at most
+  //! four times), and the next one is h min(4, max(0.2, 0.9/sqrt(r))).
+  KOKKOS_INLINE_FUNCTION static int SolveWithErrorControl(const SemiImplicitSettings &s,
+                                                          const Cell &cell,
+                                                          const Real t_start,
+                                                          const Real dt, Real *y,
+                                                          Real &e) {
+    const Real t_end = t_start + dt;
+    Real t_now = t_start, h_next = 0.0;
+    int n = 0, n_reject = 0;
+    bool grow = true, first = true;
+    while (t_now < t_end) {
+      const Real t_left = t_end - t_now;
+      // start of substep: clip, keep y0 and e0
+      Real y0[NSPEC];  // NOLINT(runtime/arrays)
+      for (int k = 0; k < NSPEC; k++) {
+        y0[k] = Kokkos::fmax(y[k], 0.0);
+        y[k] = y0[k];
+      }
+      const Real e0 = Kokkos::fmax(e, 0.0);
+      e = e0;
+      Substep sub = Network::Prepare(y, e, cell);
+      Real edot = 0.0, dedot_de = 0.0;
+      if constexpr (HasEdotDerivative<Network>::value) {
+        edot = Network::EdotWithDerivative(y, e, cell, sub, &dedot_de);
+        dedot_de = Kokkos::fmin(dedot_de, 0.0);
+      } else {
+        edot = Network::Edot(y, e, cell, sub);
+        dedot_de = EnergyDerivative(y, e, cell, sub, edot);
+      }
+      // creation and destruction of every species at the start of the substep
+      Real c0[NSPEC], d0[NSPEC];  // NOLINT(runtime/arrays)
+      AllRates(y, e, cell, sub, c0, d0, std::make_integer_sequence<int, NSPEC>{});
+      Real h = first ? ChooseStep(s, y, e, cell, sub, edot, t_left,
+                                     typename Network::StepLimitingSpecies{})
+                        : h_next;
+      h = Kokkos::fmin(h, t_left);
+      if (n >= s.nsub_max - 1) h = t_left;
+
+      // the substep, as in TakeSubstep
+      e = Kokkos::fmax(e + h*edot/(1.0 - h*dedot_de), 0.0);
+      if (s.refresh_rates) sub = Network::Prepare(y, e, cell);
+      UpdateInOrder(y, y0, e, cell, sub, h, typename Network::UpdateOrder{});
+      Network::Closures(y, y0, cell);
+
+      // error estimate
+      Real r = 0.5*Kokkos::fabs(e - e0 - h*edot)/(1.0 - h*dedot_de)/
+               (s.rtol*Kokkos::fmax(e0, e) + SMALL);
+      for (int k = 0; k < NSPEC; k++) {
+        const Real est = 0.5*Kokkos::fabs(y[k] - y0[k] - h*(c0[k] - d0[k]*y0[k]))/
+                         (1.0 + h*d0[k]);
+        r = Kokkos::fmax(r, est/(s.atol + s.rtol*Kokkos::fmax(y0[k], y[k])));
+      }
+      if (!(r == r)) r = 1.0e10;  // NaN
+      const Real fac = Kokkos::fmin(4.0, Kokkos::fmax(0.2, 0.9/Kokkos::sqrt(r + SMALL)));
+      first = false;
+      if (r > 1.0 && n_reject < 4 && n < s.nsub_max - 1) {
+        // repeat the substep shorter from (y0, e0)
+        for (int k = 0; k < NSPEC; k++) y[k] = y0[k];
+        e = e0;
+        h_next = h*fac;
+        n_reject++;
+        grow = false;
+        continue;
+      }
+      t_now = (h == t_left) ? t_end : t_now + h;
+      h_next = h*(grow ? fac : Kokkos::fmin(fac, 1.0));
+      grow = true;
+      n_reject = 0;
+      n++;
+    }
+    return n;
+  }
+
+  //! c and d of every species K... at (y, e)
+  template <int... K>
+  KOKKOS_INLINE_FUNCTION static void AllRates(const Real *y, const Real e,
+                                              const Cell &cell, const Substep &sub,
+                                              Real *c, Real *d,
+                                              std::integer_sequence<int, K...>) {
+    ((StoreRates(Network::template Rates<K>(y, e, cell, sub), c[K], d[K])), ...);
+  }
+  KOKKOS_INLINE_FUNCTION static void StoreRates(const CD &r, Real &c, Real &d) {
+    c = r.c;
+    d = r.d;
+  }
+
   //! One substep from (y, e), of at most t_left; n is the substep index, and the last
   //! allowed one (n = nsub_max - 1) takes all of t_left. With species_only, e is not
   //! updated and does not limit the step. Returns the length taken.
