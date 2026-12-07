@@ -1,0 +1,52 @@
+#ifndef CHEMISTRY2_THERMO_TERMS_HEATING_TERMS_HPP_
+#define CHEMISTRY2_THERMO_TERMS_HEATING_TERMS_HPP_
+//========================================================================================
+// AthenaXXX astrophysical plasma code
+// Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
+// Licensed under the 3-clause BSD License (the "LICENSE")
+//========================================================================================
+//! \file heating_terms.hpp
+//! \brief Heating terms without temperature-only columns, for TermList
+
+#include "chemistry2/thermo/terms/term_list.hpp"
+#include "chemistry2/thermo/thermo.hpp"
+
+namespace chemistry2 {
+namespace terms {
+
+//! State read by the cosmic-ray and H2 photodissociation heating terms
+struct CRDissState {
+  Real x_e, x_hi, x_h2;
+  Real xi_cr;    // primary cosmic-ray ionization rate per H [s^-1]
+  Real q_h2;     // heat per H2 ionization [erg]
+  Real k_ph_h2;  // H2 photodissociation rate [s^-1]
+};
+
+//! Cosmic-ray ionization heating [erg s^-1 per H]
+struct CRHeating {
+  static constexpr int NCOL = 0;
+  static constexpr Kind KIND = Kind::HEATING;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    return Thermo::HeatingCRFrom(st.x_e, st.x_hi, st.x_h2, st.xi_cr, st.q_h2);
+  }
+};
+
+//! Heating by H2 photodissociation [erg s^-1 per H]
+struct H2DissHeating {
+  static constexpr int NCOL = 0;
+  static constexpr Kind KIND = Kind::HEATING;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    return Thermo::HeatingH2diss(st.k_ph_h2, st.x_h2);
+  }
+};
+
+}  // namespace terms
+}  // namespace chemistry2
+
+#endif  // CHEMISTRY2_THERMO_TERMS_HEATING_TERMS_HPP_

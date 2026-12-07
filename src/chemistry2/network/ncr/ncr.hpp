@@ -36,6 +36,7 @@
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/terms/atomic_terms.hpp"
+#include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
@@ -608,12 +609,14 @@ struct NCRNetwork {
         kgr_n.d = c.s.kgr_h2*c.s.zd*n_h*col(ncr::C_KGR_FAC).d;
       }
     }
-    S heating = Thermo::HeatingCRFrom(x_e, x_hi, x_h2, c.xi_cr,
-                                      Thermo::CRHeatPerH2(n_h));
+    // cosmic rays and H2 photodissociation: no table columns
+    const terms::CRDissState cd{x_e,     x_hi, x_h2, c.xi_cr, Thermo::CRHeatPerH2(n_h),
+                                k_ph_h2};
+    S heating = terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(
+                    cd, tab, s_t, 0.0, 0).heating;
     heating += Thermo::HeatingPE(c.chi, c.s.zd, Ts, n_e);
     heating += Thermo::HeatingH2grFrom(x_hi, x_h2, n_h, kgr_n, k_ph_h2, geff);
     heating += Thermo::HeatingH2pumpFrom(x_hi, x_h2, n_h, k_ph_h2, geff);
-    heating += Thermo::HeatingH2diss(k_ph_h2, x_h2);
     // cooling: fine-structure lines from GOW17's columns
     // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (HotBlend)
     const terms::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,

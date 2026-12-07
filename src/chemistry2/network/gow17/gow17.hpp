@@ -33,6 +33,7 @@
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
 #include "chemistry2/thermo/terms/atomic_terms.hpp"
+#include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
@@ -480,12 +481,14 @@ struct GOW17Network {
           kgr.d = n_h*c.s.zd*col(gow17::C_KGR_H2).d;
         }
       }
-      heating = Thermo::HeatingCRFrom(g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2);
-      heating += Thermo::HeatingPE(c.g0, c.s.zd, Ts, n_h*g.e);
       const Real k_h2_photo = c.kph[gow17::IPH_H2];
+      // cosmic rays and H2 photodissociation: no table columns
+      const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
+      heating = terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(
+                    cd, tab, s_t, 0.0, 0).heating;
+      heating += Thermo::HeatingPE(c.g0, c.s.zd, Ts, n_h*g.e);
       heating += Thermo::HeatingH2grFrom(g.h, y[IH2], n_h, kgr, k_h2_photo, geff);
       heating += Thermo::HeatingH2pumpFrom(g.h, y[IH2], n_h, k_h2_photo, geff);
-      heating += Thermo::HeatingH2diss(k_h2_photo, y[IH2]);
     }
     S cooling = 0.0, cooling_h = 0.0;
     if (T >= c.s.t_min_cooling) {
