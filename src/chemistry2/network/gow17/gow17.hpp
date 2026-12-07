@@ -673,7 +673,8 @@ struct GOW17Network {
       const Real pch = u*k[I2_CP_H2]*cp*y[IH2];
       const Real poh = u*k[I2_OP_H2_OH]*y[IO_PLUS]*y[IH2];
       const Real dch = kcho*O + u*(k[I2_CH_H]*g.h + kph[IPH_CHX]);
-      const Real doh = kcpoh + kohc*C + koho*O + u*(k[I2_HEP_OH]*y[IHE_PLUS] + kph[IPH_OHX]);
+      const Real doh = kcpoh + kohc*C + koho*O +
+                       u*(k[I2_HEP_OH]*y[IHE_PLUS] + kph[IPH_OHX]);
       const Real b = u*k[I2_HCOP_E]*g.e;
       const Real d1 = u*(kcr[ICR_CO_PHOTO] + kcr[ICR_CO] + k[I2_H3P_CO]*y[IH3_PLUS] +
                          k[I2_HEP_CO]*y[IHE_PLUS] + kph[IPH_CO]);
@@ -685,33 +686,44 @@ struct GOW17Network {
       const Real r2 = h*(kcho*ch*O + kohc*oh*C + b*hp - d1*co);
       const Real r3 = h*(kcpoh*oh + cc*co - b*hp);
 
-      // M = I - h J; rows CHx and OHx have equal CO and HCO+ columns (p0, p1)
-      const Real m00 = 1.0 + h*(ac*fc + dch), m01 = -h*kcho*ch*fo;
-      const Real m10 = -h*kohc*oh*fc, m11 = 1.0 + h*(ao*fo + doh - koho*oh*fo);
-      const Real p0 = h*(ac*fc - kcho*ch*fo);
-      const Real p1 = h*(ao*fo - oh*(kohc*fc + koho*fo));
-      const Real m20 = -h*(kcho*O - kohc*oh*fc), m21 = -h*(kohc*C - kcho*ch*fo);
-      const Real q = h*(kcho*ch*fo + kohc*oh*fc);
-      const Real m22 = 1.0 + q + h*d1, m23 = q - h*b;
-      const Real m31 = -h*kcpoh, m32 = -h*cc, m33 = 1.0 + h*b;
+      // M = I - h J; rows CHx and OHx have equal CO and HCO+ columns (p0, p1). If
+      // the budget derivatives make M singular or a carrier negative, solve again with
+      // C and O frozen, where both determinants are at least 1.
+      for (int pass = 0; pass < 2; ++pass) {
+        const Real gc = pass ? 0.0 : fc, go = pass ? 0.0 : fo;
+        const Real m00 = 1.0 + h*(ac*gc + dch), m01 = -h*kcho*ch*go;
+        const Real m10 = -h*kohc*oh*gc, m11 = 1.0 + h*(ao*go + doh - koho*oh*go);
+        const Real p0 = h*(ac*gc - kcho*ch*go);
+        const Real p1 = h*(ao*go - oh*(kohc*gc + koho*go));
+        const Real m20 = -h*(kcho*O - kohc*oh*gc), m21 = -h*(kohc*C - kcho*ch*go);
+        const Real q = h*(kcho*ch*go + kohc*oh*gc);
+        const Real m22 = 1.0 + q + h*d1, m23 = q - h*b;
+        const Real m31 = -h*kcpoh, m32 = -h*cc, m33 = 1.0 + h*b;
 
-      // eliminate CHx and OHx: (dCHx, dOHx) = w - v (dCO + dHCO+)
-      const Real det01 = m00*m11 - m01*m10;
-      const Real w0 = (m11*r0 - m01*r1)/det01, w1 = (m00*r1 - m10*r0)/det01;
-      const Real v0 = (m11*p0 - m01*p1)/det01, v1 = (m00*p1 - m10*p0)/det01;
+        // eliminate CHx and OHx: (dCHx, dOHx) = w - v (dCO + dHCO+)
+        const Real det01 = m00*m11 - m01*m10, i01 = 1.0/det01;
+        const Real w0 = (m11*r0 - m01*r1)*i01, w1 = (m00*r1 - m10*r0)*i01;
+        const Real v0 = (m11*p0 - m01*p1)*i01, v1 = (m00*p1 - m10*p0)*i01;
 
-      // the 2x2 system left for dCO and dHCO+
-      const Real e2 = m20*v0 + m21*v1, e3 = m31*v1;
-      const Real a22 = m22 - e2, a23 = m23 - e2, a32 = m32 - e3, a33 = m33 - e3;
-      const Real s2 = r2 - m20*w0 - m21*w1, s3 = r3 - m31*w1;
-      const Real det23 = a22*a33 - a23*a32;
-      const Real dco = (s2*a33 - a23*s3)/det23, dhp = (a22*s3 - a32*s2)/det23;
-      const Real sum = dco + dhp;
-
-      y[ICHX] = Kokkos::fmax(ch + w0 - v0*sum, 0.0);
-      y[IOHX] = Kokkos::fmax(oh + w1 - v1*sum, 0.0);
-      y[ICO] = Kokkos::fmax(co + dco, 0.0);
-      y[IHCO_PLUS] = Kokkos::fmax(hp + dhp, 0.0);
+        // the 2x2 system left for dCO and dHCO+
+        const Real e2 = m20*v0 + m21*v1, e3 = m31*v1;
+        const Real a22 = m22 - e2, a23 = m23 - e2, a32 = m32 - e3, a33 = m33 - e3;
+        const Real s2 = r2 - m20*w0 - m21*w1, s3 = r3 - m31*w1;
+        const Real det23 = a22*a33 - a23*a32, i23 = 1.0/det23;
+        const Real dco = (s2*a33 - a23*s3)*i23, dhp = (a22*s3 - a32*s2)*i23;
+        const Real sum = dco + dhp;
+        const Real ch1 = ch + w0 - v0*sum, oh1 = oh + w1 - v1*sum;
+        const Real co1 = co + dco, hp1 = hp + dhp;
+        const bool ok = det01 > 0.0 && det23 > 0.0 && ch1 >= 0.0 && oh1 >= 0.0 &&
+                        co1 >= 0.0 && hp1 >= 0.0;
+        if (ok || pass == 1) {
+          y[ICHX] = Kokkos::fmax(ch1, 0.0);
+          y[IOHX] = Kokkos::fmax(oh1, 0.0);
+          y[ICO] = Kokkos::fmax(co1, 0.0);
+          y[IHCO_PLUS] = Kokkos::fmax(hp1, 0.0);
+          break;
+        }
+      }
     }
   }
 

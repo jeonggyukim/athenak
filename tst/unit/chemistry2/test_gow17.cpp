@@ -23,7 +23,6 @@
 #include "chemistry/chemistry_utils.hpp"
 #include "chemistry/network/gow17.hpp"
 #include "ode_solvers/kokkos_bdf.hpp"
-#include "ode_solvers/semi_implicit.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/solvers/kokkos_bdf.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
@@ -208,17 +207,17 @@ int main(int argc, char *argv[]) {
   report.ExpectNear(worst_edot, 0.0, 0.0, 1.0e-10, "de/dt against src/chemistry");
 
   h2_rovib_cooling = false;
-  // One-cell semi-implicit solves from random states against a converged chemistry2 BDF
-  // solve: a smoke test. Backward Euler at dt_sub_frac 0.1 is first order and the step is
-  // limited by H2, CO and e only, so fast transients of other species (OHx, O+, H+) can be
-  // off by orders of magnitude after short solves; accuracy is the S1b reference test.
-  // Measured 2026-12-08: median 7.1e-2, the same with the CO/HCO+ block of src/chemistry.
-  constexpr double TOL_MEDIAN = 0.15;
+  // One-cell semi-implicit solves from random states against a converged chemistry2
+  // BDF solve: a smoke test. The step is limited by H2, CO and e only, so fast
+  // transients of other species can be off by large factors after short solves.
+  // Measured 7.1e-2 (median species), 55 (max species), 1.4 (energy), 2026-12-08.
+  constexpr double TOL_MEDIAN = 0.15, TOL_MAX = 100.0, TOL_E = 2.0;
   constexpr Real X_ELEM[NSPEC] = {0.1, 3.2e-4, 1.6e-4, 1.6e-4, 1.6e-4, 1.6e-4,
                                   1.0, 1.0, 1.0, 1.0, 3.2e-4, 1.7e-6};
   {
     constexpr int N_LONG = 50;
     double dy[N_LONG], max_e = 0.0, worst_c = 0.0, worst_o = 0.0;
+    int n_bad = 0;
     for (int n = 0; n < N_LONG; ++n) {
       const State s = Draw();
       const Real dt = std::pow(10.0, -4.0 + 4.0*n/(N_LONG - 1));  // 1e-4 to 1 Myr
@@ -228,26 +227,30 @@ int main(int argc, char *argv[]) {
       chemistry2::SemiImplicit<New>::Solve(
           chemistry2::SemiImplicitSettings{0.1, 1.0e-12, 100000, true}, NewCell(s), 0.0,
           dt, y, e);
-      chemistry2::KokkosBDF<New>::Solve(chemistry2::KokkosBDFSettings{0.0, 1.0e-8, 1.0e-14},
-                                        NewCell(s), 0.0, dt, yb, eb);
+      chemistry2::KokkosBDF<New>::Solve(
+          chemistry2::KokkosBDFSettings{0.0, 1.0e-8, 1.0e-14}, NewCell(s), 0.0, dt, yb,
+          eb);
       dy[n] = 0.0;
       for (int k = 0; k < NSPEC; ++k) {
+        if (!std::isfinite(y[k]) || y[k] < 0.0) ++n_bad;
         dy[n] = std::fmax(dy[n], RelDiff(y[k], yb[k], 1.0e-3*X_ELEM[k]));  // S1b floor
       }
-      max_e = std::fmax(max_e, std::isfinite(e) ? RelDiff(e, eb, 1e-300) : 1e300);
+      if (!std::isfinite(e)) ++n_bad;
+      max_e = std::fmax(max_e, RelDiff(e, eb, 1e-300));
       // carriers never exceed the element totals
-      using G = New;
-      worst_c = std::fmax(worst_c, (y[G::IC_PLUS] + y[G::ICHX] + y[G::ICO] +
-                                    y[G::IHCO_PLUS])/1.6e-4 - 1.0);
-      worst_o = std::fmax(worst_o, (y[G::IO_PLUS] + y[G::IOHX] + y[G::ICO] +
-                                    y[G::IHCO_PLUS])/3.2e-4 - 1.0);
+      worst_c = std::fmax(worst_c, (y[New::IC_PLUS] + y[New::ICHX] + y[New::ICO] +
+                                    y[New::IHCO_PLUS])/1.6e-4 - 1.0);
+      worst_o = std::fmax(worst_o, (y[New::IO_PLUS] + y[New::IOHX] + y[New::ICO] +
+                                    y[New::IHCO_PLUS])/3.2e-4 - 1.0);
     }
     std::sort(dy, dy + N_LONG);
     std::printf("  semi-implicit vs BDF (dt 1e-4-1 Myr): median species %.2e, max %.2e, "
                 "max energy %.2e; carbon excess %.2e, oxygen excess %.2e\n",
                 dy[N_LONG/2], dy[N_LONG - 1], max_e, worst_c, worst_o);
     report.Expect(dy[N_LONG/2] <= TOL_MEDIAN, "semi-implicit vs BDF, median species");
-    report.Expect(std::isfinite(max_e), "semi-implicit, energy finite");
+    report.Expect(n_bad == 0, "semi-implicit, species and energy finite and >= 0");
+    report.Expect(dy[N_LONG - 1] <= TOL_MAX && max_e <= TOL_E,
+                  "semi-implicit vs BDF, max species and energy");
     report.Expect(worst_c <= 1.0e-10 && worst_o <= 1.0e-10, "carbon and oxygen budgets");
   }
 
