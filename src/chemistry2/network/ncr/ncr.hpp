@@ -130,7 +130,7 @@ struct NCRNetwork {
   static Settings ReadValues(ParameterInput *pin, const std::string &b) {
     return Settings{pin->GetOrAddReal(b, "NCR_Z_d", 1.0),
                     pin->GetOrAddReal(b, "NCR_Z_g", 1.0),
-                    pin->GetOrAddReal(b, "NCR_xHe", 0.1),
+                    pin->GetOrAddReal(b, "NCR_xHe", ELEMENT_DATA[ELEM_HE].x_cold),
                     pin->GetOrAddReal(b, "NCR_kgr_H2", 3.0e-17),
                     pin->GetOrAddBoolean(b, "NCR_kgr_H2_flag", true),
                     pin->GetOrAddBoolean(b, "NCR_CRPhotC_flag", true),
@@ -282,7 +282,7 @@ struct NCRNetwork {
     const Real k1620 = 1e-14*c.s.zd, k1622 = 1e-14*c.s.zd, k1621 = 1e-9;
     const Real k1619 = tc.k1619;
     const Real phi_s = (1.0 - x_e/ncr::X_EL_MAX)*0.67/(1.0 + x_e/0.05);
-    const Real x_s = 5.3e-6*c.s.zg;
+    const Real x_s = ncr::X_S_STD*c.s.zg;
     const Real a = k1619*(1.0 + k1621/k1622*x_s);
     const Real b = k1620 + k1621*x_s;
     return 2.0*x_h2*(Kokkos::sqrt(b*b + 4.0*a*c.xi_cr*(1.0 + phi_s)*c.inv_n_h) - b)/

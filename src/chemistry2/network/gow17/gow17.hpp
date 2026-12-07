@@ -40,6 +40,7 @@
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
+#include "chemistry2/util/elements.hpp"
 #include "units/units.hpp"
 
 namespace chemistry2 {
@@ -153,10 +154,10 @@ struct GOW17Network {
     const Real inf = Kokkos::Experimental::infinity_v<Real>;
     const Real zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
     return Settings{pin->GetOrAddReal(b, "GOW17_Z_d", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_xHe", 0.1),
-                    zg*pin->GetOrAddReal(b, "GOW17_xC", 1.6e-4),
-                    zg*pin->GetOrAddReal(b, "GOW17_xO", 3.2e-4),
-                    zg*pin->GetOrAddReal(b, "GOW17_xSi", 1.7e-6),
+                    pin->GetOrAddReal(b, "GOW17_xHe", ELEMENT_DATA[ELEM_HE].x_cold),
+                    zg*pin->GetOrAddReal(b, "GOW17_xC", ELEMENT_DATA[ELEM_C].x_cold),
+                    zg*pin->GetOrAddReal(b, "GOW17_xO", ELEMENT_DATA[ELEM_O].x_cold),
+                    zg*pin->GetOrAddReal(b, "GOW17_xSi", ELEMENT_DATA[ELEM_SI].x_cold),
                     pin->GetOrAddReal(b, "GOW17_temperature_min_rates", 1.0),
                     pin->GetOrAddReal(b, "GOW17_temperature_max_rates", inf),
                     pin->GetOrAddReal(b, "GOW17_temperature_max_heating", inf),
