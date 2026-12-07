@@ -19,6 +19,7 @@
 #include "chemistry2/thermo/terms/atomic_terms.hpp"
 #include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
+#include "chemistry2/thermo/terms/molecular_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/row_table.hpp"
 
@@ -56,6 +57,8 @@ static_assert(C_CI == C_CII + terms::FineStructure::Offset<1>());
 static_assert(C_OI == C_CII + terms::FineStructure::Offset<2>());
 static_assert(C_H2GEFF == C_CII + terms::FineStructure::NCOL);
 static_assert(C_H2COOL == C_H2GEFF + terms::H2FormPumpHeating::NCOL);
+static_assert(C_MOS == C_H2COOL + terms::H2GloverAbel::NCOL);
+static_assert(C_LYA == C_MOS + terms::H2Moseley::NCOL);
 
 // Every column holds the value and is interpolated linearly. At 64 rows per octave the
 // worst case is an Arrhenius or Boltzmann factor exp(-x) at the bottom of an octave,
@@ -86,12 +89,7 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
   }
   terms::FineStructure::Columns(T, 0, &v[C_CII]);
   terms::TermList<terms::H2FormPumpHeating>::Columns(T, 0, &v[C_H2GEFF]);
-  const Thermo::H2CoolingCoefficients h2c(T);
-  const Real h2[6] = {h2c.LHI, h2c.LH2, h2c.LHe, h2c.LHplus, h2c.Le, h2c.LTE};
-  for (int i = 0; i < 6; ++i) v[C_H2COOL + i] = h2[i];
-  Real mos[4];
-  h2_moseley::TFactors(T, mos);
-  for (int i = 0; i < 4; ++i) v[C_MOS + i] = mos[i];
+  terms::TermList<terms::H2GloverAbel, terms::H2Moseley>::Columns(T, 0, &v[C_H2COOL]);
   terms::TermList<terms::LymanAlpha>::Columns(T, 0, &v[C_LYA]);
   for (int k = 0; k < hot::NCOL; ++k) v[C_CIE + k] = 0.0;  // FillCIE
   terms::HIICooling::Columns(T, terms::HIIColumnContext{tr.k2[I2_HP_E]}, &v[C_HII_FF]);

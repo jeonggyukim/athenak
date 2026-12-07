@@ -36,6 +36,7 @@
 #include "chemistry2/thermo/terms/dust_terms.hpp"
 #include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
+#include "chemistry2/thermo/terms/molecular_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -509,18 +510,15 @@ struct GOW17Network {
       const S n_co_eff = (n_h*y[ICO])/grad_eff;
       cooling += Thermo::CoolingCOR(y[ICO], n_hi, n_h2, n_e, Ts_cap, n_co_eff);
       if (c.s.h2_rovib_cooling) {
-        auto col_cap = [&](const int i) { return RowCoef<S>(tab, s_cap, dw_cap, i); };
+        const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
         if (!c.s.h2_cooling_moseley) {
-          const Thermo::H2CoolingCoefficientsT<S> h2{
-              col_cap(gow17::C_H2COOL), col_cap(gow17::C_H2COOL + 1),
-              col_cap(gow17::C_H2COOL + 2), col_cap(gow17::C_H2COOL + 3),
-              col_cap(gow17::C_H2COOL + 4), col_cap(gow17::C_H2COOL + 5)};
-          cooling += Thermo::CoolingH2From(y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS],
-                                           n_e, h2);
+          cooling += terms::TermList<terms::H2GloverAbel>::Sum<S>(h2s, tab, s_cap, dw_cap,
+                                                                  gow17::C_H2COOL)
+                         .cooling_other;
         } else if (T < c.s.temp_hot1) {
-          cooling += h2_moseley::CoolingFrom<S>(
-              y[IH2], n_hi, n_h2, col_cap(gow17::C_MOS), col_cap(gow17::C_MOS + 1),
-              col_cap(gow17::C_MOS + 2), col_cap(gow17::C_MOS + 3));
+          cooling += terms::TermList<terms::H2Moseley>::Sum<S>(h2s, tab, s_cap, dw_cap,
+                                                               gow17::C_MOS)
+                         .cooling_other;
         }
       }
       cooling += terms::TermList<terms::GrainRecCooling>::Sum<S>(

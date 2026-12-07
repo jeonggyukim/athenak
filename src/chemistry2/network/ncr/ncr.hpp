@@ -39,6 +39,7 @@
 #include "chemistry2/thermo/terms/dust_terms.hpp"
 #include "chemistry2/thermo/terms/heating_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
+#include "chemistry2/thermo/terms/molecular_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -649,9 +650,11 @@ struct NCRNetwork {
                      .cooling_h;
     }
     if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {  // Moseley et al. (2021)
-      cooling += h2_moseley::CoolingFrom<S>(
-          x_h2, n_hi, n_h2, col(gow17::C_MOS), col(gow17::C_MOS + 1),
-          col(gow17::C_MOS + 2), col(gow17::C_MOS + 3));
+      // hydrogen sum: NCR keeps H2 cooling out of the hot-gas blend
+      cooling += terms::TermList<terms::H2Moseley>::Sum<S>(
+                     terms::H2CoolState{x_h2, n_hi, n_h2, 0.0, 0.0, n_e}, tab, s_t, dw,
+                     gow17::C_MOS)
+                     .cooling_other;
     }
     cooling += terms::HIICooling::Sum<S>(terms::IonizedState{n_h, x_e, x_hii}, tab, s_t,
                                          dw, gow17::C_HII_FF).cooling_h;
