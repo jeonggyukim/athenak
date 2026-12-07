@@ -675,8 +675,11 @@ struct NCRNetwork {
       }
       k_hi.d = n_h*col(ncr::C_K_COLL_HI).d;
     }
-    cooling += Thermo::CoolingH2diss(x_hi, x_h2, k_h2_h, k_h2_h2);
-    cooling += Thermo::CoolingHIion(x_hi, x_e, k_hi);
+    // hydrogen sum; NCR has no He I ionization cooling
+    const terms::CollisionalState<S> cs{x_hi, x_h2, x_e, 0.0, k_h2_h, k_h2_h2,
+                                        k_hi, S(0.0), 0.0};
+    cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
+    cooling += terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
     if (T > c.s.temp_hot0) {
       const S cie = n_h*(col(gow17::C_CIE + hot::LAMBDA_HE) +
                          c.s.zg*col(gow17::C_CIE + hot::LAMBDA_METAL));

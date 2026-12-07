@@ -543,8 +543,12 @@ struct GOW17Network {
           k_h_e.d = n_h*col(gow17::C_K2 + gow17::I2_H_E).d;  // sub.r.k2 carries n_H
         }
       }
-      cooling += Thermo::CoolingH2diss(g.h, y[IH2], k_h2_h, k_h2_h2);
-      const S c_hi = Thermo::CoolingHIion(g.h, g.e, k_h_e);
+      S k_he_e = r.k2[gow17::I2_HE_E];
+      if constexpr (DERIV) k_he_e.d = n_h*col(gow17::C_K2 + gow17::I2_HE_E).d;
+      const terms::CollisionalState<S> cs{g.h, y[IH2], g.e, g.he, k_h2_h, k_h2_h2,
+                                          k_h_e, k_he_e, c.s.chi_he_erg};
+      cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
+      const S c_hi = terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {
@@ -554,10 +558,8 @@ struct GOW17Network {
         cooling += c_hii;
         cooling_h += c_hii;
       }
-      if (c.s.he_coll_ion) {  // He I ionization energy per ionization; value from Prepare
-        S k_he_e = r.k2[gow17::I2_HE_E];
-        if constexpr (DERIV) k_he_e.d = n_h*col(gow17::C_K2 + gow17::I2_HE_E).d;
-        cooling += c.s.chi_he_erg*k_he_e*(g.e*g.he);
+      if (c.s.he_coll_ion) {  // value from Prepare
+        cooling += terms::TermList<terms::HeICollIon>::Sum<S>(cs).cooling_other;
       }
       if (c.s.dust_cooling) {
         cooling += terms::TermList<terms::GasDust>::Sum<S>(

@@ -9,6 +9,8 @@
 //! \brief Fine-structure cooling terms for TermList, read at the table slot the
 //!        chemical network passes (GOW17: the capped temperature).
 
+#include <type_traits>
+
 #include "chemistry2/thermo/terms/term_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 
@@ -121,6 +123,43 @@ struct LymanAlpha {
   template <class S, class St>
   KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
     return Thermo::CoolingLyaFrom(st.x_hi, st.n_e, v.At<S>(0), v.At<S>(1));
+  }
+};
+
+//! State read by the collisional dissociation and ionization terms. The rate
+//! coefficients carry n_H [s^-1] and, when S is dual, the d/dT the chemical network
+//! sets from its table columns.
+template <class S>
+struct CollisionalState {
+  Real x_hi, x_h2, x_e, x_he;
+  S k_h2_h, k_h2_h2;  // H2 dissociation by H and by H2
+  S k_h_e, k_he_e;    // H I and He I ionization by electrons
+  Real chi_he;        // He I ionization energy [erg]
+};
+
+//! Cooling by collisional ionization of H I [erg s^-1 per H]
+struct HICollIon {
+  static constexpr int NCOL = 0;
+  static constexpr Kind KIND = Kind::COOLING_HYDROGEN;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    static_assert(std::is_same_v<decltype(st.k_h_e), S>, "CollisionalState<S>");
+    return Thermo::CoolingHIion(st.x_hi, st.x_e, st.k_h_e);
+  }
+};
+
+//! Cooling by collisional ionization of He I [erg s^-1 per H]
+struct HeICollIon {
+  static constexpr int NCOL = 0;
+  static constexpr Kind KIND = Kind::COOLING_OTHER;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    static_assert(std::is_same_v<decltype(st.k_he_e), S>, "CollisionalState<S>");
+    return st.chi_he*st.k_he_e*(st.x_e*st.x_he);
   }
 };
 

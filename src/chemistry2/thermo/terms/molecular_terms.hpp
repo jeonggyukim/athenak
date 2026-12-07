@@ -60,6 +60,18 @@ struct H2Moseley {
   }
 };
 
+//! Cooling by collisional dissociation of H2 [erg s^-1 per H]; reads CollisionalState
+struct H2CollDiss {
+  static constexpr int NCOL = 0;
+  static constexpr Kind KIND = Kind::COOLING_OTHER;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
+    return Thermo::CoolingH2diss(st.x_hi, st.x_h2, st.k_h2_h, st.k_h2_h2);
+  }
+};
+
 }  // namespace terms
 }  // namespace chemistry2
 
