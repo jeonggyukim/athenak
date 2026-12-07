@@ -92,10 +92,7 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
   Real mos[4];
   h2_moseley::TFactors(T, mos);
   for (int i = 0; i < 4; ++i) v[C_MOS + i] = mos[i];
-  const Real T4 = T/1.0e4;
-  const Real fac = 5.31e-8*Kokkos::pow(T4, 0.15)/(1. + Kokkos::pow(T4/5., 0.65));
-  v[C_LYA] = fac;
-  v[C_LYA + 1] = fac*Kokkos::exp(-11.84/T4);
+  terms::TermList<terms::LymanAlpha>::Columns(T, 0, &v[C_LYA]);
   for (int k = 0; k < hot::NCOL; ++k) v[C_CIE + k] = 0.0;  // FillCIE
   terms::HIICooling::Columns(T, terms::HIIColumnContext{tr.k2[I2_HP_E]}, &v[C_HII_FF]);
   for (int c = 0; c < N_COLS; ++c) row[c] = v[c];

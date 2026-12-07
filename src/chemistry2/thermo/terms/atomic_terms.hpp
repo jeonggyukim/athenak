@@ -102,6 +102,28 @@ struct OIFine {
   }
 };
 
+//! State read by the Lyman-alpha term
+struct LymanAlphaState {
+  Real x_hi, n_e;
+};
+
+//! Lyman-alpha cooling by electron excitation of H I [erg s^-1 per H]
+struct LymanAlpha {
+  static constexpr int NCOL = 2;  // de-excitation fit, excitation rate coefficient
+  static constexpr Kind KIND = Kind::COOLING_HYDROGEN;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real T, const Ctx &, Real *c) {
+    const Real T4 = T/1.0e4;
+    const Real fac = 5.31e-8*Kokkos::pow(T4, 0.15)/(1. + Kokkos::pow(T4/5., 0.65));
+    c[0] = fac;
+    c[1] = fac*Kokkos::exp(-11.84/T4);
+  }
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
+    return Thermo::CoolingLyaFrom(st.x_hi, st.n_e, v.At<S>(0), v.At<S>(1));
+  }
+};
+
 //! C II, C I and O I fine-structure cooling, in this column order
 using FineStructure = TermList<CIIFine, CIFine, OIFine>;
 

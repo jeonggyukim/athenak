@@ -495,8 +495,9 @@ struct GOW17Network {
                                          T_cap <= 1.0e6};
       cooling = terms::FineStructure::Sum<S>(fs, tab, s_cap, dw_cap, gow17::C_CII)
                     .cooling_other;
-      cooling_h = Thermo::CoolingLyaFrom(g.h, n_e, col(gow17::C_LYA),
-                                         col(gow17::C_LYA + 1));
+      cooling_h = terms::TermList<terms::LymanAlpha>::Sum<S>(
+                      terms::LymanAlphaState{g.h, n_e}, tab, s_t, dw_t, gow17::C_LYA)
+                      .cooling_h;
       cooling += cooling_h;
       const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
                                 units::Units::CO_mass_cgs)*Ts_cap);

@@ -638,8 +638,9 @@ struct NCRNetwork {
     }
     S cooling = 0.0;
     if (T > 3.0e3) {
-      cooling += Thermo::CoolingLyaFrom(x_hi, n_e, col(gow17::C_LYA),
-                                        col(gow17::C_LYA + 1));
+      cooling += terms::TermList<terms::LymanAlpha>::Sum<S>(
+                     terms::LymanAlphaState{x_hi, n_e}, tab, s_t, dw, gow17::C_LYA)
+                     .cooling_h;
     }
     if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {  // Moseley et al. (2021)
       cooling += h2_moseley::CoolingFrom<S>(
