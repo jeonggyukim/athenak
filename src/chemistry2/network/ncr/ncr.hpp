@@ -35,6 +35,7 @@
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/atomic_terms.hpp"
 #include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
@@ -614,13 +615,11 @@ struct NCRNetwork {
     heating += Thermo::HeatingH2pumpFrom(x_hi, x_h2, n_h, k_ph_h2, geff);
     heating += Thermo::HeatingH2diss(k_ph_h2, x_h2);
     // cooling: fine-structure lines from GOW17's columns
-    const gow17::GOW17ThermoCoefficients<S> k = gow17::LookupThermo<S>(tab, s_t, dw);
     // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (HotBlend)
-    S other = Thermo::CoolingCIIFrom(sub.x_cii, n_hi, n_h2, n_e, k.cii, k.cii_boltz);
-    other += Thermo::CoolingCIFrom(sub.x_ci, n_hi, n_h2, n_e, k.ci, k.ci_boltz[0],
-                                   k.ci_boltz[1], k.ci_boltz[2]);
-    other += Thermo::CoolingOIFrom(sub.x_oi, n_hi, n_h2, n_e, k.oi, k.oi_boltz[0],
-                                   k.oi_boltz[1], k.oi_boltz[2]);
+    const terms::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,
+                                       n_h2,      n_e,      true};
+    S other =
+        terms::FineStructure::Sum<S>(fs, tab, s_t, dw, gow17::C_CII).cooling_other;
     if (sub.x_co > 0.0) {
       const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
                                 units::Units::CO_mass_cgs)*Ts);

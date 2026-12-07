@@ -51,7 +51,9 @@ enum : int {
   N_COLS
 };
 static_assert(C_HII_REC == C_HII_FF + terms::HIICooling::Offset<1>());
-static_assert(C_CII_BOLTZ + 1 == C_CII + terms::CIIFine::NCOL);
+static_assert(C_CI == C_CII + terms::FineStructure::Offset<1>());
+static_assert(C_OI == C_CII + terms::FineStructure::Offset<2>());
+static_assert(C_H2GEFF == C_CII + terms::FineStructure::NCOL);
 
 // Every column holds the value and is interpolated linearly. At 64 rows per octave the
 // worst case is an Arrhenius or Boltzmann factor exp(-x) at the bottom of an octave,
@@ -80,25 +82,7 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
     v[C_GR_TFAC + s] = tr.gr_tfac[s];
     v[C_GR_TEXP + s] = tr.gr_texp[s];
   }
-  terms::TermList<terms::CIIFine>::Columns(T, 0, &v[C_CII]);
-  // C I cooling is cut off above 1e6 K, and its electron fits overflow above ~1e7 K
-  const Thermo::CIRateCoefficients ci(Kokkos::fmin(T, 1.0e6));
-  const Real ci_k[9] = {ci.k10HI, ci.k20HI, ci.k21HI, ci.k10H2, ci.k20H2, ci.k21H2,
-                        ci.k10e, ci.k20e, ci.k21e};
-  const Thermo::OIRateCoefficients oi(T);
-  const Real oi_k[9] = {oi.k10HI, oi.k20HI, oi.k21HI, oi.k10H2, oi.k20H2, oi.k21H2,
-                        oi.k10e, oi.k20e, oi.k21e};
-  for (int i = 0; i < 9; ++i) {
-    v[C_CI + i] = ci_k[i];
-    v[C_OI + i] = oi_k[i];
-  }
-  const Real kbT = k_boltzmann_cgs*T;
-  v[C_CI_BOLTZ] = Kokkos::exp(-Thermo::E10CI()/kbT);
-  v[C_CI_BOLTZ + 1] = Kokkos::exp(-Thermo::E20CI()/kbT);
-  v[C_CI_BOLTZ + 2] = Kokkos::exp(-Thermo::E21CI()/kbT);
-  v[C_OI_BOLTZ] = Kokkos::exp(-Thermo::E10OI()/kbT);
-  v[C_OI_BOLTZ + 1] = Kokkos::exp(-Thermo::E20OI()/kbT);
-  v[C_OI_BOLTZ + 2] = Kokkos::exp(-Thermo::E21OI()/kbT);
+  terms::FineStructure::Columns(T, 0, &v[C_CII]);
   const Thermo::H2GeffRateCoefficients geff(T);
   v[C_H2GEFF] = geff.geff_H;
   v[C_H2GEFF + 1] = geff.geff_H2;

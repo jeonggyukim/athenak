@@ -17,7 +17,8 @@ namespace terms {
 
 //! State read by the fine-structure terms: abundances and collider densities [cm^-3]
 struct FineStructureState {
-  Real x_cii, n_hi, n_h2, n_e;
+  Real x_cii, x_ci, x_oi, n_hi, n_h2, n_e;
+  bool ci_on;  // C I cooling on (GOW17 turns it off above 1e6 K)
 };
 
 //! C II 158 um cooling [erg s^-1 per H]
@@ -41,6 +42,68 @@ struct CIIFine {
     return Thermo::CoolingCIIFrom(st.x_cii, st.n_hi, st.n_h2, st.n_e, k, v.At<S>(3));
   }
 };
+
+//! Three-level fine-structure columns: 9 rate coefficients (HI, H2, e for 10, 20, 21)
+//! then 3 Boltzmann factors
+template <class K>
+KOKKOS_INLINE_FUNCTION void ThreeLevelColumns(const K &k, const Real e10, const Real e20,
+                                              const Real e21, const Real T, Real *c) {
+  const Real r[9] = {k.k10HI, k.k20HI, k.k21HI, k.k10H2, k.k20H2,
+                     k.k21H2, k.k10e,  k.k20e,  k.k21e};
+  for (int i = 0; i < 9; ++i) c[i] = r[i];
+  const Real kbT = k_boltzmann_cgs*T;
+  c[9] = Kokkos::exp(-e10/kbT);
+  c[10] = Kokkos::exp(-e20/kbT);
+  c[11] = Kokkos::exp(-e21/kbT);
+}
+
+template <class S, class K>
+KOKKOS_FORCEINLINE_FUNCTION void ThreeLevelRead(const ColumnView &v, K &k) {
+  S *r[9] = {&k.k10HI, &k.k20HI, &k.k21HI, &k.k10H2, &k.k20H2,
+             &k.k21H2, &k.k10e,  &k.k20e,  &k.k21e};
+  for (int i = 0; i < 9; ++i) *r[i] = v.At<S>(i);
+}
+
+//! C I 609 and 370 um cooling [erg s^-1 per H]; rate coefficients at min(T, 1e6 K)
+struct CIFine {
+  static constexpr int NCOL = 12;
+  static constexpr Kind KIND = Kind::COOLING_OTHER;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real T, const Ctx &, Real *c) {
+    // the electron fits overflow above ~1e7 K
+    ThreeLevelColumns(Thermo::CIRateCoefficients(Kokkos::fmin(T, 1.0e6)),
+                      Thermo::E10CI(), Thermo::E20CI(), Thermo::E21CI(), T, c);
+  }
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
+    if (!st.ci_on) return S(0.0);
+    Thermo::CIRateCoefficientsT<S> k;
+    ThreeLevelRead<S>(v, k);
+    return Thermo::CoolingCIFrom(st.x_ci, st.n_hi, st.n_h2, st.n_e, k, v.At<S>(9),
+                                 v.At<S>(10), v.At<S>(11));
+  }
+};
+
+//! O I 63 and 145 um cooling [erg s^-1 per H]
+struct OIFine {
+  static constexpr int NCOL = 12;
+  static constexpr Kind KIND = Kind::COOLING_OTHER;
+  template <class Ctx>
+  KOKKOS_INLINE_FUNCTION static void Columns(const Real T, const Ctx &, Real *c) {
+    ThreeLevelColumns(Thermo::OIRateCoefficients(T), Thermo::E10OI(), Thermo::E20OI(),
+                      Thermo::E21OI(), T, c);
+  }
+  template <class S, class St>
+  KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
+    Thermo::OIRateCoefficientsT<S> k;
+    ThreeLevelRead<S>(v, k);
+    return Thermo::CoolingOIFrom(st.x_oi, st.n_hi, st.n_h2, st.n_e, k, v.At<S>(9),
+                                 v.At<S>(10), v.At<S>(11));
+  }
+};
+
+//! C II, C I and O I fine-structure cooling, in this column order
+using FineStructure = TermList<CIIFine, CIFine, OIFine>;
 
 }  // namespace terms
 }  // namespace chemistry2

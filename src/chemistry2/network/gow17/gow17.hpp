@@ -489,18 +489,11 @@ struct GOW17Network {
     }
     S cooling = 0.0, cooling_h = 0.0;
     if (T >= c.s.t_min_cooling) {
-      const gow17::GOW17ThermoCoefficients<S> k =
-          gow17::LookupThermo<S>(tab, s_cap, dw_cap);
       const Real n_hi = n_h*g.h, n_h2 = n_h*y[IH2], n_e = n_h*g.e;
-      cooling = terms::TermList<terms::CIIFine>::Sum<S>(
-                    terms::FineStructureState{y[IC_PLUS], n_hi, n_h2, n_e}, tab, s_cap,
-                    dw_cap, gow17::C_CII).cooling_other;
-      if (T_cap <= 1.0e6) {
-        cooling += Thermo::CoolingCIFrom(g.c, n_hi, n_h2, n_e, k.ci, k.ci_boltz[0],
-                                         k.ci_boltz[1], k.ci_boltz[2]);
-      }
-      cooling += Thermo::CoolingOIFrom(g.o, n_hi, n_h2, n_e, k.oi, k.oi_boltz[0],
-                                       k.oi_boltz[1], k.oi_boltz[2]);
+      const terms::FineStructureState fs{y[IC_PLUS], g.c,  g.o,          n_hi,
+                                         n_h2,       n_e, T_cap <= 1.0e6};
+      cooling = terms::FineStructure::Sum<S>(fs, tab, s_cap, dw_cap, gow17::C_CII)
+                    .cooling_other;
       cooling_h = Thermo::CoolingLyaFrom(g.h, n_e, col(gow17::C_LYA),
                                          col(gow17::C_LYA + 1));
       cooling += cooling_h;
