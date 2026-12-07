@@ -45,9 +45,11 @@ enum : int {
                                          // zero without a CIE table
   C_HII_FF = C_CIE + hot::NCOL,          // free-free factor g_ff sqrt(T4) 1.422e-25
   C_HII_REC,                             // recombination energy times alpha_B
+  // C_HII_FF, C_HII_REC are read together as terms::HIICooling
                                          // [erg cm^3 s^-1]
   N_COLS
 };
+static_assert(C_HII_REC == C_HII_FF + terms::HIICooling::Offset<1>());
 
 // Every column holds the value and is interpolated linearly. At 64 rows per octave the
 // worst case is an Arrhenius or Boltzmann factor exp(-x) at the bottom of an octave,
@@ -113,11 +115,7 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
   v[C_LYA] = fac;
   v[C_LYA + 1] = fac*Kokkos::exp(-11.84/T4);
   for (int k = 0; k < hot::NCOL; ++k) v[C_CIE + k] = 0.0;  // FillCIE
-  struct {
-    Real alpha_b;
-  } ctx{tr.k2[I2_HP_E]};
-  static_assert(C_HII_REC == C_HII_FF + 1);
-  terms::HIICooling::Columns(T, ctx, &v[C_HII_FF]);
+  terms::HIICooling::Columns(T, terms::HIIColumnContext{tr.k2[I2_HP_E]}, &v[C_HII_FF]);
   for (int c = 0; c < N_COLS; ++c) row[c] = v[c];
 }
 

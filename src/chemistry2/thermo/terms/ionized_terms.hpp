@@ -19,6 +19,11 @@ struct IonizedState {
   Real n_h, x_e, x_hii;
 };
 
+//! Network rates the ionized-gas columns need: case B alpha_B [cm^3 s^-1] at T
+struct HIIColumnContext {
+  Real alpha_b;
+};
+
 //! H+ free-free cooling [erg s^-1 per H]
 struct HIIFreeFree {
   static constexpr int NCOL = 1;
