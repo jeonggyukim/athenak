@@ -563,7 +563,7 @@ struct GOW17Network {
       }
       if (c.s.dust_cooling) {
         cooling += terms::TermList<terms::GasDust>::Sum<S>(
-                       terms::DustState<S>{Ts, n_h, n_h*g.e, c.g0, c.s.zd,
+                       terms::DustState<S>{Ts, n_h, n_e, c.g0, c.s.zd,
                                            c.s.temp_dust, c.s.alpha_gd})
                        .cooling_other;
       }

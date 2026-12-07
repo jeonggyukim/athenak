@@ -65,9 +65,7 @@ struct PEHeating {
   KOKKOS_INLINE_FUNCTION static void Columns(const Real, const Ctx &, Real *) {}
   template <class S, class St>
   KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &) {
-    static_assert(std::is_same_v<decltype(st.T), const S> ||
-                      std::is_same_v<decltype(st.T), S>,
-                  "PEState<S> must match S");
+    static_assert(std::is_same_v<decltype(st.T), S>, "PEState<S> must match S");
     return Thermo::HeatingPE(st.g0, st.zd, st.T, st.n_e);
   }
 };
@@ -94,8 +92,7 @@ struct H2FormPumpHeating {
   }
   template <class S, class St>
   KOKKOS_FORCEINLINE_FUNCTION static S Rate(const St &st, const ColumnView &v) {
-    static_assert(std::is_same_v<std::remove_cv_t<decltype(st.kgr)>, S>,
-                  "H2HeatState<S> must match S");
+    static_assert(std::is_same_v<decltype(st.kgr), S>, "H2HeatState<S> must match S");
     const Thermo::H2GeffRateCoefficientsT<S> geff{v.At<S>(0), v.At<S>(1)};
     return Thermo::HeatingH2grFrom(st.x_hi, st.x_h2, st.n_h, st.kgr, st.k_ph_h2, geff) +
            Thermo::HeatingH2pumpFrom(st.x_hi, st.x_h2, st.n_h, st.k_ph_h2, geff);
