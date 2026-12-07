@@ -55,6 +55,7 @@ static_assert(C_HII_REC == C_HII_FF + terms::HIICooling::Offset<1>());
 static_assert(C_CI == C_CII + terms::FineStructure::Offset<1>());
 static_assert(C_OI == C_CII + terms::FineStructure::Offset<2>());
 static_assert(C_H2GEFF == C_CII + terms::FineStructure::NCOL);
+static_assert(C_H2COOL == C_H2GEFF + terms::H2FormPumpHeating::NCOL);
 
 // Every column holds the value and is interpolated linearly. At 64 rows per octave the
 // worst case is an Arrhenius or Boltzmann factor exp(-x) at the bottom of an octave,
