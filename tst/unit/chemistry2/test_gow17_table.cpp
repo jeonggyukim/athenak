@@ -47,14 +47,9 @@ int main(int argc, char *argv[]) {
     g::FillRow(table.grid.RowTemperature(i), false, v);
     for (int c = 0; c < g::N_COLS; ++c) vmax[c] = std::fmax(vmax[c], std::fabs(v[c]));
   }
-  // fit boundaries: H2 cooling 10, 100, 500 (electrons), 1000, 1e4 K; C II-H2 500 K;
-  // collisional dissociation 701 K
-  const std::vector<Real> kinks = {10.0, 100.0, 500.0, 701.0, 1000.0, 1.0e4};
-  // The electron H2 cooling coefficient Le: its low-T fit, used below its range,
-  // reaches the cap Lmax = 1e-10 below 29 K and falls by 15 orders of magnitude from
-  // 29 K to 40 K (as in src/chemistry), which no interpolation follows; skipped below
-  // 50 K, where electron collisions do not matter to H2 cooling.
-  constexpr Real LE_T_MIN = 50.0;
+  // fit boundaries: H2 cooling 10, 50 and 500 (electrons), 100, 1000, 1e4 K; C II-H2
+  // 500 K; collisional dissociation 701 K
+  const std::vector<Real> kinks = {10.0, 50.0, 100.0, 500.0, 701.0, 1000.0, 1.0e4};
   double worst_hi = 0.0, worst_lo = 0.0;
   Real t_hi = 0.0, t_lo = 0.0;
   int c_hi = -1, c_lo = -1;
@@ -77,7 +72,6 @@ int main(int argc, char *argv[]) {
         continue;
       }
       if (v[c] < 1.0e-12*vmax[c]) continue;
-      if (c == g::C_H2COOL + 4 && T < LE_T_MIN) continue;
       // C I rate coefficients above 3e5 K: carbon is ionized there, C I cooling is
       // negligible, and the electron fits steepen toward their 1e6 K cap (measured
       // 4.4e-2 at 8e5 K, 2026-11-20)

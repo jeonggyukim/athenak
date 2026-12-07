@@ -7,6 +7,9 @@ One substep fixes the step sequence. With free substeps, rounding changes the st
 sequence and the result by up to a few percent over 1e4 Myr in both modules alike, so
 the comparison would not detect a porting error. Measured 1.3e-10 relative over 11
 outputs to 1e4 Myr, 2026-11-20.
+
+H2 cooling is off in both: the gas cools below 50 K, where chemistry2 has no electron
+term in it. tst/unit/chemistry2/test_thermo.cpp compares it above 50 K.
 """
 
 import glob
@@ -25,7 +28,8 @@ def write_input(block, out_file):
     with open(input_file) as f:
         text = f.read()
     text = re.sub(r"(ode_solver\s*=\s*)\S+",
-                  r"\1semi_implicit\nsemi_implicit_nsub_max = 1", text, count=1)
+                  r"\1semi_implicit\nsemi_implicit_nsub_max = 1\n"
+                  r"GOW17_H2_rovib_cooling = false", text, count=1)
     if block == "chemistry2":  # the analytic fits; plain GOW17 reads the rate table
         # and without the chemistry2 additions not in src/chemistry: He I collisional
         # ionization, hot gas, H+ free-free and recombination cooling

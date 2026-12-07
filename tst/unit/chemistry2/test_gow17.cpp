@@ -50,8 +50,14 @@ struct State {
   Real y[NSPEC];
 };
 
-// A random state: each element split among its stored species, the rest neutral
-State Draw() {
+// Below 50 K chemistry2 has no electron term in the H2 cooling, unlike src/chemistry. The
+// right-hand sides are compared above 50 K; the solves, which cool below it, with the H2
+// cooling off in both
+bool h2_rovib_cooling = true;
+
+// A random state, T in [t_min, 1e4] K: each element split among its stored species, the
+// rest neutral
+State Draw(const Real t_min = 10.0) {
   State s;
   s.n_h = LogU(1.0, 1.0e4);
   s.g0 = LogU(1.0e-3, 1.0e2);
@@ -73,7 +79,7 @@ State Draw() {
   split(h_left - 2*s.y[New::IH2], {New::IH_PLUS});
   s.y[New::IH2_PLUS] = 1e-10*u(rng);
   s.y[New::IH3_PLUS] = 1e-10*u(rng);
-  const Real T = LogU(10.0, 1.0e4);
+  const Real T = LogU(t_min, 1.0e4);
   Real x_e = 0.0;
   for (int n = 0; n < NSPEC; ++n) x_e += New::rows[n].charge*s.y[n];
   const Real cv = chemistry2::Thermo::CvCold(s.y[New::IH2], 0.1, x_e, GAMMA);
@@ -98,7 +104,7 @@ chemistry::GOW17Settings OldSettings() {
   s.temperature_min_cooling = 1.0;
   s.temperature_max_cooling_nm = 1.0e9;
   s.Leff_CO_max = 3.0e20;
-  s.H2_rovib_cooling = true;
+  s.H2_rovib_cooling = h2_rovib_cooling;
   s.is_kgrH2_const = false;
   s.velocity_cgs = 1.0;
   s.length_cgs = 1.0;
@@ -110,8 +116,9 @@ chemistry::GOW17Settings OldSettings() {
 New::Settings NewSettings() {
   const Real inf = Kokkos::Experimental::infinity_v<Real>;
   New::Settings s{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
-                  3.0e20, true, false};
-  s.he_coll_ion = false;  // not in src/chemistry
+                  3.0e20, h2_rovib_cooling, false};
+  s.he_coll_ion = false;         // not in src/chemistry
+  s.h2_cooling_moseley = false;  // not in src/chemistry
   return s;
 }
 
@@ -178,7 +185,7 @@ int main(int argc, char *argv[]) {
   // Right-hand sides
   double worst_f = 0.0, worst_edot = 0.0;
   for (int n = 0; n < N_STATES; ++n) {
-    const State s = Draw();
+    const State s = Draw(50.1);
     OldCell oc(s);
     Old old = oc.Make(s);
     Real f_old[Old::neqs];
@@ -200,6 +207,7 @@ int main(int argc, char *argv[]) {
   report.ExpectNear(worst_f, 0.0, 0.0, 1.0e-10, "dy/dt against src/chemistry");
   report.ExpectNear(worst_edot, 0.0, 0.0, 1.0e-10, "de/dt against src/chemistry");
 
+  h2_rovib_cooling = false;
   // One-cell solves. A long solve is sensitive to rounding through its step sequence:
   // src/chemistry alone, with e perturbed by 1e-14, moves by up to ~10% in some states
   // (2026-11-20). So parity is checked on maps whose substep sequence is fixed

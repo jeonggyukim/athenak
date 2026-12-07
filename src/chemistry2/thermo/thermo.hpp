@@ -735,8 +735,10 @@ class Thermo {
         Kokkos::pow(10, -2.2089523e1 + 1.5714711e0 * logT3 +
                             0.015391166e0 * logT3_2 - 0.23619985e0 * logT3_3 -
                             0.51002221e0 * logT3_4 + 0.32168730e0 * logT3_5);
-    // e
-    if (T < 500) {
+    // e; zero below 50 K, where the fit is extrapolated and diverges
+    if (T < 50) {
+      Le = 0.0;
+    } else if (T < 500) {
       Le = Kokkos::pow(10, -2.1928796e1 + 1.6815730e1 * logT3 +
                                9.6743155e1 * logT3_2 + 3.4319180e2 * logT3_3 +
                                7.3471651e2 * logT3_4 + 9.8367576e2 * logT3_5 +
@@ -757,17 +759,7 @@ class Thermo {
                               3.e-24 * Kokkos::exp(-0.51 / T3);
     const Real Gamma_LTE_HV =
         6.7e-19 * Kokkos::exp(-5.86 / T3) + 1.6e-18 * Kokkos::exp(-11.7 / T3);
-    // These fits are polynomials in log10(T/1000) and diverge below the range
-    // they were fitted over: near 10 K the electron fit exceeds 10^500 and
-    // overflows. An infinity is harmless when the rate is used directly, since
-    // it only enters the low-density limit and saturates the cooling to
-    // Gamma_LTE, but it cannot be tabulated -- interpolating between two
-    // infinities gives NaN. The cap sits far above any coefficient in the
-    // fitted range and still saturates the limit.
-    constexpr Real Lmax = 1.0e-10;
-    return H2CoolingCoefficients{Kokkos::fmin(LHI, Lmax),    Kokkos::fmin(LH2, Lmax),
-                       Kokkos::fmin(LHe, Lmax),    Kokkos::fmin(LHplus, Lmax),
-                       Kokkos::fmin(Le, Lmax),     Gamma_LTE_HR + Gamma_LTE_HV};
+    return H2CoolingCoefficients{LHI, LH2, LHe, LHplus, Le, Gamma_LTE_HR + Gamma_LTE_HV};
   }
 
   //-------------------------------------------------------------------------------------

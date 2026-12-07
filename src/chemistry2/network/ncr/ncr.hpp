@@ -642,10 +642,9 @@ struct NCRNetwork {
                                         col(gow17::C_LYA + 1));
     }
     if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {  // Moseley et al. (2021)
-      Real d[4];
-      h2_moseley::DensityFactors(n_hi, n_h2, d);
-      cooling += (col(ncr::C_MOS)*d[0] + col(ncr::C_MOS + 1)*d[1] +
-                  col(ncr::C_MOS + 2)*d[2] + col(ncr::C_MOS + 3)*d[3])*x_h2;
+      cooling += h2_moseley::CoolingFrom<S>(
+          x_h2, n_hi, n_h2, col(gow17::C_MOS), col(gow17::C_MOS + 1),
+          col(gow17::C_MOS + 2), col(gow17::C_MOS + 3));
     }
     cooling += (col(gow17::C_HII_FF) + col(gow17::C_HII_REC))*(n_h*x_e*x_hii);
     // collisional H2 dissociation and H ionization: values from Prepare, derivative
