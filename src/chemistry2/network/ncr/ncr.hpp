@@ -35,6 +35,7 @@
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/ionized_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -646,7 +647,8 @@ struct NCRNetwork {
           x_h2, n_hi, n_h2, col(gow17::C_MOS), col(gow17::C_MOS + 1),
           col(gow17::C_MOS + 2), col(gow17::C_MOS + 3));
     }
-    cooling += (col(gow17::C_HII_FF) + col(gow17::C_HII_REC))*(n_h*x_e*x_hii);
+    cooling += terms::HIICooling::Sum<S>(terms::IonizedState{n_h, x_e, x_hii}, tab, s_t,
+                                         dw, gow17::C_HII_FF).cooling_h;
     // collisional H2 dissociation and H ionization: values from Prepare, derivative
     // of their temperature dependence from the table
     S k_h2_h = sub.k_h2_h*n_h, k_h2_h2 = sub.k_h2_h2*n_h, k_hi = sub.k_coll_hi*n_h;
