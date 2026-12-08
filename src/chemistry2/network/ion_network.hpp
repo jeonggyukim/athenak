@@ -27,11 +27,12 @@
 #include <vector>
 
 #include "athena.hpp"
+#include "parameter_input.hpp"
+#include "chemistry2/inputs/cell_inputs.hpp"
 #include "chemistry2/ions/ion_cooling.hpp"
 #include "chemistry2/ions/ion_ladder.hpp"
 #include "chemistry2/ions/ion_table.hpp"
 #include "chemistry2/ions/ladder.hpp"
-#include "chemistry2/inputs/cell_inputs.hpp"
 #include "chemistry2/network/network_config.hpp"
 #include "chemistry2/network/species_table.hpp"
 #include "chemistry2/util/code_units.hpp"

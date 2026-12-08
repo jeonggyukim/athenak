@@ -350,8 +350,8 @@ struct NCRNetwork {
   }
 
   //! Rate-table temperature grid, on which the ladder's ion tables are built
-  static const RowGrid &Grid(const Settings &s) { return s.table.grid; }
-  KOKKOS_INLINE_FUNCTION static const RowGrid &Grid(const Cell &c) {
+  static RowGrid Grid(const Settings &s) { return s.table.grid; }
+  KOKKOS_INLINE_FUNCTION static RowGrid Grid(const Cell &c) {
     return c.s.table.grid;
   }
 

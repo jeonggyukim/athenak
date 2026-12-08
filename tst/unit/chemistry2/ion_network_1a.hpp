@@ -6,7 +6,7 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file ion_network_1a.hpp
-//! \brief Frozen reference for test_ion_network.cpp: IonNetwork1a is IonNetwork with one
+//! \brief Frozen reference for test_ion_network_bits.cpp: IonNetwork1a is IonNetwork with one
 //!        ladder and the NCR core read directly; the current IonNetwork must give the
 //!        same bits for NCR,O3. Remove once the several-ladder IonNetwork is settled.
 //!
