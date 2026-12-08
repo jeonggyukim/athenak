@@ -4,8 +4,8 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file test_gow17_o3.cpp
-//! \brief GOW17,O3: the oxygen ladder takes over GOW17's O+ row and adds O++. Checked:
-//!        names, rows and update order; with the ladder's own rates and cooling zeroed
+//! \brief GOW17,O3: tracked oxygen takes over GOW17's O+ row and adds O++. Checked:
+//!        names, rows and update order; with the O stages' own rates and cooling zeroed
 //!        and no O++, a full solve equals plain GOW17 (T <= 1e4 K); and over random
 //!        one-zone solves (n_H 1e-2-1e3 cm^-3, T 10 K-1e6 K, G0 1e-3-10, xi_cr
 //!        1e-17-1e-15 s^-1) every abundance stays finite and non-negative and no element
@@ -30,7 +30,7 @@ using test_abund::X_HE;
 using test_abund::X_O;
 using test_abund::X_SI;
 using Tab = chemistry2::GOW17Tabulated;
-using G = chemistry2::IonNetwork<Tab, chemistry2::ions::Ladder<8, 3>>;
+using G = chemistry2::IonNetwork<Tab, chemistry2::ions::IonStages<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 constexpr int IO2 = G::IonRow<0>(2);  // O++
 
@@ -62,13 +62,13 @@ int main(int argc, char *argv[]) {
   base.table = chemistry2::gow17::BuildGOW17Table(false);
   G::Settings st{base, {}, {}};
   const std::string cie_dir = dir + "../cie/chianti_v11/";
-  st.ions[0] = G::LadderTable<0>(chemistry2::ions::IonRateData(dir), base.table.grid,
+  st.ions[0] = G::StagesTable<0>(chemistry2::ions::IonRateData(dir), base.table.grid,
                                  cie_dir);
   st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
       base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
-  // the ladder's own rates and line cooling zeroed (ln Lambda = -1000)
+  // the O stages' own rates and line cooling zeroed (ln Lambda = -1000)
   G::Settings sz = st;
-  sz.ions[0] = G::LadderTable<0>(chemistry2::ions::IonRateData(dir), base.table.grid,
+  sz.ions[0] = G::StagesTable<0>(chemistry2::ions::IonRateData(dir), base.table.grid,
                                  cie_dir);
   Kokkos::deep_copy(sz.ions[0].data, 0.0);
   sz.cool[0] = chemistry2::ions::BuildIonCoolingTable(
@@ -99,7 +99,7 @@ int main(int argc, char *argv[]) {
                   "HotWeight: 0 at temp_hot0 and with hot off, 1 at temp_hot1");
     report.ExpectNear(dmid, fd, 1.0e-6, 0.0, "HotWeight: dw/dT matches a difference");
 
-    // ladder line cooling takes 1 - w: none above temp_hot1, (1 - w) mid-window
+    // O-ion line cooling takes 1 - w: none above temp_hot1, (1 - w) mid-window
     G::Settings sh = st;
     sh.base.hot = true;
     sh.base.table = base.table;
@@ -127,11 +127,11 @@ int main(int argc, char *argv[]) {
         worst_mid = std::fabs(d - want)/std::fabs(want);
     }
     std::printf("  hot GOW17,O3: Edot minus GOW17 Edot above temp_hot1 %.1e; mid-window "
-                "against -(1 - w) ladder cooling %.1e (relative)\n", worst_hot,
+                "against -(1 - w) O-ion cooling %.1e (relative)\n", worst_hot,
                 worst_mid);
-    report.Expect(worst_hot == 0.0, "above temp_hot1 the ladder adds no line cooling");
+    report.Expect(worst_hot == 0.0, "above temp_hot1 the O ions add no line cooling");
     report.ExpectNear(worst_mid, 0.0, 0.0, 1.0e-12,
-                      "mid-window the ladder adds (1 - w) of its line cooling");
+                      "mid-window the O ions add (1 - w) of their line cooling");
   }
 
   int n_bad = 0, n_states = 0;
@@ -155,8 +155,8 @@ int main(int argc, char *argv[]) {
     const Real x_e = chemistry2::Electrons<G>(y);
     Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], X_HE, x_e, GAMMA)*T0/U_ENERGY;
 
-    // with the ladder's own rates and cooling zeroed and no O++, a full solve equals
-    // plain GOW17 (the ladder adds only collisional ionization, recombination and O++)
+    // with the O stages' own rates and cooling zeroed and no O++, a full solve equals
+    // plain GOW17 (the O stages add only collisional ionization, recombination and O++)
     if (i < 100) {
       const G::Cell cz = G::MakeCell(1.0, GAMMA, sz, uf, in);
       const Tab::Cell cp = Tab::MakeCell(1.0, GAMMA, base, uf, in);
@@ -196,11 +196,11 @@ int main(int argc, char *argv[]) {
     }
   }
   std::printf("  %d of %d states bad; smallest element remainder %.2e (relative); "
-              "zeroed ladder vs plain GOW17: max |dy|/x_elem, |de/e| %.2e\n", n_bad,
+              "zeroed O stages vs plain GOW17: max |dy|/x_elem, |de/e| %.2e\n", n_bad,
               n_states, worst_budget, worst_plain);
   report.Expect(n_bad == 0, "abundances finite and non-negative, electrons >= 0");
   report.Expect(worst_budget >= -1.0e-10, "element remainders non-negative");
   report.ExpectNear(worst_plain, 0.0, 0.0, 1.0e-11,
-                    "ladder's own rates zeroed: GOW17,O3 equals plain GOW17");
+                    "O stages' own rates zeroed: GOW17,O3 equals plain GOW17");
   return report.ExitCode();
 }

@@ -1,12 +1,12 @@
-#ifndef CHEMISTRY2_IONS_LADDER_HPP_
-#define CHEMISTRY2_IONS_LADDER_HPP_
+#ifndef CHEMISTRY2_IONS_ION_STAGES_HPP_
+#define CHEMISTRY2_IONS_ION_STAGES_HPP_
 //========================================================================================
 // AthenaXXX astrophysical plasma code
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file ladder.hpp
-//! \brief Ladder<Z, TOP>: the tracked ionization stages of element Z, in Tigris
+//! \file ion_stages.hpp
+//! \brief IonStages<Z, TOP>: the tracked ionization stages of element Z, in Tigris
 //!        notation. TOP is the top tracked stage counted from the neutral (O3 = O I to
 //!        O III), so the stored ions are El+ to El^(TOP-1)+ and the neutral is the
 //!        element remainder.
@@ -20,8 +20,9 @@
 namespace chemistry2 {
 namespace ions {
 
-//! Element data of a ladder: symbol, lower-case file stem of the CHIANTI line-cooling
-//! tables (<file>_<stage>, stage 2 = El+), and how many of those tables exist from El+ up
+//! Element data of tracked stages: symbol, lower-case file stem of the CHIANTI
+//! line-cooling tables (<file>_<stage>, stage 2 = El+), and how many of those tables
+//! exist from El+ up
 struct ElementInfo {
   int z;
   Element elem;
@@ -30,7 +31,7 @@ struct ElementInfo {
   int n_cool;
 };
 
-inline constexpr ElementInfo LADDER_ELEMENTS[] = {
+inline constexpr ElementInfo STAGED_ELEMENTS[] = {
     {2, ELEM_HE, "He", "he", 0},  {6, ELEM_C, "C", "c", 0},
     {7, ELEM_N, "N", "n", 2},     {8, ELEM_O, "O", "o", 2},
     {10, ELEM_NE, "Ne", "ne", 2}, {12, ELEM_MG, "Mg", "mg", 0},
@@ -38,7 +39,7 @@ inline constexpr ElementInfo LADDER_ELEMENTS[] = {
     {26, ELEM_FE, "Fe", "fe", 0}};
 
 constexpr ElementInfo ElementOf(const int z) {
-  for (const ElementInfo &e : LADDER_ELEMENTS) {
+  for (const ElementInfo &e : STAGED_ELEMENTS) {
     if (e.z == z) return e;
   }
   return {0, NELEM, "", "", 0};
@@ -83,8 +84,8 @@ constexpr FixedName<8> IonName(std::string_view symbol, const int q) {
 }
 
 template <int Z, int TOP>
-struct Ladder {
-  static_assert(ElementOf(Z).z == Z, "no ladder data for this element");
+struct IonStages {
+  static_assert(ElementOf(Z).z == Z, "no ion-stage data for this element");
   static_assert(TOP >= 2 && TOP <= Z + 1, "TOP counts stages from the neutral: 2..Z+1");
   static constexpr int ATOMIC_NUMBER = Z;
   static constexpr int TOP_STAGE = TOP;
@@ -128,4 +129,4 @@ struct Ladder {
 }  // namespace ions
 }  // namespace chemistry2
 
-#endif  // CHEMISTRY2_IONS_LADDER_HPP_
+#endif  // CHEMISTRY2_IONS_ION_STAGES_HPP_

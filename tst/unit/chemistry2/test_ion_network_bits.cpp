@@ -4,12 +4,12 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file test_ion_network_bits.cpp
-//! \brief IonNetwork<NCRTabulated, Ladder<8, 3>> ("NCR,O3") gives the same bits as the
-//!        frozen one-ladder IonNetwork1a: Prepare, Temperature, MaxStep, Edot,
+//! \brief IonNetwork<NCRTabulated, IonStages<8, 3>> ("NCR,O3") gives the same bits as the
+//!        frozen one-element IonNetwork1a: Prepare, Temperature, MaxStep, Edot,
 //!        EdotWithDerivative and a full semi-implicit solve, on random states from
 //!        cold gas to 1.8e4 K (below temp_hot0), including an oxygen budget below the
 //!        stored ions and the 1 K floor. NCR,O3's O++ -> O_high link has no ionization
-//!        here, so O_high stays empty; LadderTable is covered by test_ncr_oxygen_fixed_t.
+//!        here, so O_high stays empty; StagesTable is covered by test_ncr_oxygen_fixed_t.
 
 #include <cmath>
 #include <cstdio>
@@ -30,9 +30,9 @@ namespace {
 
 using test_abund::X_HE;
 using Old =
-    chemistry2::IonNetwork1a<chemistry2::NCRTabulated, chemistry2::ions::Ladder<8, 3>>;
+    chemistry2::IonNetwork1a<chemistry2::NCRTabulated, chemistry2::ions::IonStages<8, 3>>;
 using New =
-    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::Ladder<8, 3>>;
+    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::IonStages<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
 bool Same(const Real a, const Real b) { return std::memcmp(&a, &b, sizeof(Real)) == 0; }
@@ -74,7 +74,7 @@ typename Net::Settings MakeSettings(const std::string &dir) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  static_assert(New::NSPEC == Old::NSPEC + 1 && New::ILADDER == Old::ILADDER);
+  static_assert(New::NSPEC == Old::NSPEC + 1 && New::ISTAGES == Old::ISTAGES);
 
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
@@ -87,7 +87,7 @@ int main(int argc, char *argv[]) {
   int n_diff = 0, n_states = 0;
   for (int i = 0; i < 400; ++i) {
     const Real n_h = std::pow(10.0, -2.0 + 5.0*u01(rng));
-    // below temp_hot0 (some below 1 K); above it the ladder takes 1 - w by design
+    // below temp_hot0 (some below 1 K); above it the tracked ions take 1 - w by design
     const Real log_t = (i % 20 == 0) ? -1.0 : 1.0 + 3.25*u01(rng);
     const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
         n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
@@ -100,7 +100,7 @@ int main(int argc, char *argv[]) {
     y[New::IH_PLUS] = (1.0 - 2.0*y[New::IH2])*u01(rng);
     // oxygen ions; every tenth state has more ions than the oxygen budget
     const Real f_ion = (i % 10 == 3) ? 1.2 : u01(rng);
-    const int I = New::ILADDER;
+    const int I = New::ISTAGES;
     y[I] = f_ion*co.x_el*u01(rng);
     y[I + 1] = f_ion*co.x_el - y[I];
     y[New::IE] = y[New::IH_PLUS] + y[I] + 2.0*y[I + 1] + 1.0e-4;

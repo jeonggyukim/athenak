@@ -4,7 +4,7 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file test_ncr_oxygen.cpp
-//! \brief NCR with the oxygen ladder (O+, O++), one zone, warm partly ionized gas: the
+//! \brief NCR with tracked oxygen ions (O+, O++, O_high), one zone, warm partly ionized gas: the
 //!        oxygen budget is conserved, no fraction is negative, the electrons stay equal
 //!        to their sum over carriers, and charge transfer locks O+/O to H+/H as
 //!        x_O+/x_O = (k_ct,ion/k_ct,rec) x_H+/x_H I when charge transfer dominates
@@ -28,7 +28,7 @@ namespace {
 using test_abund::X_C;
 using test_abund::X_HE;
 using Net =
-    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::Ladder<8, 3>>;
+    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::IonStages<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
 
@@ -42,7 +42,7 @@ int main(int argc, char *argv[]) {
                    chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);  // as Net::ReadSettings
-  st.ions[0] = Net::LadderTable<0>(chemistry2::ions::IonRateData(dir), st.base.table.grid,
+  st.ions[0] = Net::StagesTable<0>(chemistry2::ions::IonRateData(dir), st.base.table.grid,
                                    dir + "../cie/chianti_v11/");
   st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
       st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});

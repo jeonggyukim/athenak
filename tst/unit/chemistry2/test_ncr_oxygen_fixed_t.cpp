@@ -31,7 +31,7 @@ namespace {
 
 using test_abund::X_HE;
 using Net =
-    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::Ladder<8, 3>>;
+    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::IonStages<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
 
@@ -57,7 +57,7 @@ int main(int argc, char *argv[]) {
   st.base.ci_h = data.ci.Get(1, 1);
   st.base.table = chemistry2::ncr::BuildNCRTable(
       chemistry2::gow17::ROWS_PER_OCTAVE, nullptr, voronov ? &st.base.ci_h : nullptr);
-  st.ions[0] = Net::LadderTable<0>(data, st.base.table.grid, dir + "../cie/chianti_v11/");
+  st.ions[0] = Net::StagesTable<0>(data, st.base.table.grid, dir + "../cie/chianti_v11/");
   st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
       st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
   const Real n_h = 1.0;
@@ -80,10 +80,10 @@ int main(int argc, char *argv[]) {
       Real y_n[Net::NSPEC];
       for (int k = 0; k < Net::NSPEC; ++k) y_n[k] = y[k];
       Net::Update<Net::IH2>(y, y_n, e, c, sub, h);
-      Net::Update<Net::ILADDER>(y, y_n, e, c, sub, h);
+      Net::Update<Net::ISTAGES>(y, y_n, e, c, sub, h);
     }
   };
-  constexpr int I = Net::ILADDER;
+  constexpr int I = Net::ISTAGES;
   double worst_ct = 0.0;
   for (const Real lt : {4.0, 4.1, 4.2, 4.3}) {
     const Real T = std::pow(10.0, lt);

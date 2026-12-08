@@ -6,8 +6,9 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file cie_subtract.hpp
-//! \brief Removes one element's CIE share from the TIGRESS metal columns, so that an
-//!        ion ladder of that element can cool and count electrons at every T without
+//! \brief Removes one element's CIE share from the TIGRESS metal columns, so that the
+//!        tracked ion stages of that element can cool and count electrons at every T
+//!        without
 //!        counting it twice. Per H at Z_g = 1:
 //!          Lambda_metal -= x_el x_e,CIE sum_{q>=1} f_q Lambda_q
 //!          xe_metal     -= x_el sum_q q f_q

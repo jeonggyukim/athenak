@@ -6,7 +6,8 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file ion_table.hpp
-//! \brief The rate coefficients of an ion ladder on the row-table temperature grid: per
+//! \brief The rate coefficients of tracked ion stages on the row-table temperature grid:
+//!        per
 //!        link q -> q+1 of an element, {CI_q, CT_ion_q, rec_{q+1}, CT_rec_{q+1}}
 //!        [cm^3 s^-1], contiguous per element, built on the host from the Tigris
 //!        readers (Voronov 1997, Badnell 2023, Kingdon & Ferland 1996).
@@ -15,7 +16,7 @@
 
 #include "athena.hpp"
 #include "chemistry2/ions/cie_element.hpp"
-#include "chemistry2/ions/ion_ladder.hpp"
+#include "chemistry2/ions/stage_chain.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/ions/rates/ct_rate.hpp"
 #include "chemistry2/ions/rates/ion_threshold.hpp"

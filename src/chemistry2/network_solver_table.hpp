@@ -41,7 +41,8 @@ using NetworkSolverTable =
                NetworkSolver<GOW17Tabulated, KokkosBDF>,
                NetworkSolver<NCRTabulated, SemiImplicit>,
                NetworkSolver<NCRAnalytic, SemiImplicit>,
-               NetworkSolver<IonNetwork<NCRTabulated, ions::Ladder<8, 3>>, SemiImplicit>>;
+               NetworkSolver<IonNetwork<NCRTabulated, ions::IonStages<8, 3>>,
+                             SemiImplicit>>;
 
 constexpr int NUM_NETWORK_SOLVERS =
     static_cast<int>(std::tuple_size_v<NetworkSolverTable>);

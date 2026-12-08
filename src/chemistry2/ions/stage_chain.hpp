@@ -1,11 +1,11 @@
-#ifndef CHEMISTRY2_IONS_ION_LADDER_HPP_
-#define CHEMISTRY2_IONS_ION_LADDER_HPP_
+#ifndef CHEMISTRY2_IONS_STAGE_CHAIN_HPP_
+#define CHEMISTRY2_IONS_STAGE_CHAIN_HPP_
 //========================================================================================
 // AthenaXXX astrophysical plasma code
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file ion_ladder.hpp
+//! \file stage_chain.hpp
 //! \brief The ionization stages of one element as a chain, ported from Tigris photchem
 //!        (src/photchem/ions/ion_ladder.hpp): one backward Euler step of N stages, and
 //!        the rates of a chain whose stages are ionized by electrons, charge transfer
@@ -31,9 +31,10 @@ namespace ions {
 //! stage, and nothing is changed if that is the neutral (kept by element conservation
 //! in the host).
 template <int N>
-KOKKOS_INLINE_FUNCTION void LadderStep(const Real *xn, const Real *up, const Real *dn,
-                                       const Real *src, const Real *loss, const Real h,
-                                       const Real total, Real *x) {
+KOKKOS_INLINE_FUNCTION void StageChainSolve(const Real *xn, const Real *up,
+                                            const Real *dn, const Real *src,
+                                            const Real *loss, const Real h,
+                                            const Real total, Real *x) {
   static_assert(N >= 2, "a chain has at least two stages");
   Real cp[N], dp[N];  // NOLINT(runtime/arrays)
   for (int q = 0; q < N; ++q) {
@@ -116,4 +117,4 @@ KOKKOS_INLINE_FUNCTION void ChainRates(const IonCoefficients *k, const Real *xi_
 }  // namespace ions
 }  // namespace chemistry2
 
-#endif  // CHEMISTRY2_IONS_ION_LADDER_HPP_
+#endif  // CHEMISTRY2_IONS_STAGE_CHAIN_HPP_

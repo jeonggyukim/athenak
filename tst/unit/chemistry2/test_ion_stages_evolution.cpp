@@ -3,11 +3,11 @@
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file test_ion_ladder_evolution.cpp
+//! \file test_ion_stages_evolution.cpp
 //! \brief Oxygen ionizing from neutral at fixed T = 6.1e4 K and n_H = 1e-5 cm^-3 (the
 //!        conditions of Katz 2022 Fig. 2), collisional ionization and recombination
-//!        only, n_e = 1.2 n_H (H and He ionized): LadderStep at 20 steps per decade of
-//!        time against 2000 steps per decade, and the state at 1e4 Myr against the CIE
+//!        only, n_e = 1.2 n_H (H and He ionized): StageChainSolve at 20 steps per decade
+//!        of time against 2000 steps per decade, and the state at 1e4 Myr against the CIE
 //!        balance x_{q+1}/x_q = CI_q/rec_{q+1}. With an output path as argument, writes
 //!        the time evolution of the coarse run.
 
@@ -17,7 +17,7 @@
 
 #include "athena.hpp"
 #include "check.hpp"
-#include "chemistry2/ions/ion_ladder.hpp"
+#include "chemistry2/ions/stage_chain.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/ions/rates/recomb_rate.hpp"
 
@@ -38,7 +38,7 @@ void Evolve(const Real *up, const Real *dn, int n_per_decade, const double *t_ou
     const double t_reg = t0*std::pow(10.0, static_cast<double>(i)/n_per_decade);
     const double t_next = std::fmin(t_reg, t_out[k]);
     for (int q = 0; q < NS; ++q) xn[q] = x[q];
-    chemistry2::ions::LadderStep<NS>(xn, up, dn, src, loss, t_next - t, 1.0, x);
+    chemistry2::ions::StageChainSolve<NS>(xn, up, dn, src, loss, t_next - t, 1.0, x);
     t = t_next;
     if (t >= t_out[k]) {
       for (int q = 0; q < NS; ++q) out[k][q] = x[q];

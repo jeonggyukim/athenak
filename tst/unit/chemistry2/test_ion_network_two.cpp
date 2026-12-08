@@ -4,11 +4,11 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file test_ion_network_two.cpp
-//! \brief Two ion ladders at run time, O3 and S4 on an NCR core whose hooks also accept
-//!        sulfur (NCR's own hooks hold oxygen alone): with no sulfur, a full
-//!        semi-implicit solve gives the same bits as one-ladder NCR,O3; with sulfur, each
-//!        ladder update changes the electrons by its ions' charge change, and the
-//!        sulfur ions stay non-negative and within the sulfur abundance.
+//! \brief Two tracked elements at run time, O3 and S4 on an NCR test core with its own
+//!        sulfur hooks: with no sulfur, a full semi-implicit solve gives the same bits as
+//!        NCR,O3; with sulfur, each element's update changes the electrons by its ions'
+//!        charge change, and the sulfur ions stay non-negative and within the sulfur
+//!        abundance.
 
 #include <cmath>
 #include <cstdio>
@@ -28,7 +28,8 @@ namespace {
 using chemistry2::NCRTabulated;
 Real x_s = 0.0;  // sulfur per H of the test core
 
-//! NCR with sulfur handed to a ladder: abundance x_s, no core electrons or cooling of S
+//! NCR with sulfur handed to tracked stages: abundance x_s, no core electrons or
+//! cooling of S
 struct NCRWithSulfur : NCRTabulated {
   template <int Z> static Real ElementAbundance(const Cell &c) {
     if constexpr (Z == 8) return NCRTabulated::ElementAbundance<8>(c);
@@ -54,9 +55,9 @@ struct NCRWithSulfur : NCRTabulated {
   }
 };
 
-using One = chemistry2::IonNetwork<NCRTabulated, chemistry2::ions::Ladder<8, 3>>;
-using Two = chemistry2::IonNetwork<NCRWithSulfur, chemistry2::ions::Ladder<8, 3>,
-                                   chemistry2::ions::Ladder<16, 4>>;
+using One = chemistry2::IonNetwork<NCRTabulated, chemistry2::ions::IonStages<8, 3>>;
+using Two = chemistry2::IonNetwork<NCRWithSulfur, chemistry2::ions::IonStages<8, 3>,
+                                   chemistry2::ions::IonStages<16, 4>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
 bool Same(const Real a, const Real b) { return std::memcmp(&a, &b, sizeof(Real)) == 0; }
@@ -80,13 +81,13 @@ int main(int argc, char *argv[]) {
   NCRTabulated::RemoveCoolingOf<8>(s1.base);
   const chemistry2::RowGrid grid = s1.base.table.grid;
   const std::string cie_dir = dir + "../cie/chianti_v11/";
-  s1.ions[0] = One::LadderTable<0>(data, grid, cie_dir);
+  s1.ions[0] = One::StagesTable<0>(data, grid, cie_dir);
   s1.cool[0] = chemistry2::ions::BuildIonCoolingTable(grid, dir + "ion_cooling/",
                                                       {"o_2", "o_3"});
   Two::Settings s2{s1.base, {}, {}};
   s2.ions[0] = s1.ions[0];
   s2.cool[0] = s1.cool[0];
-  s2.ions[1] = Two::LadderTable<1>(data, grid, cie_dir);
+  s2.ions[1] = Two::StagesTable<1>(data, grid, cie_dir);
   s2.cool[1] = chemistry2::ions::BuildIonCoolingTable(grid, dir + "ion_cooling/", {});
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
 
@@ -127,7 +128,7 @@ int main(int argc, char *argv[]) {
         if (!same) ++n_diff;
         continue;
       }
-      // one substep by hand: the S ladder changes the electrons by its charge change
+      // one substep by hand: the S update changes the electrons by its charge change
       Real y[Two::NSPEC], y_n[Two::NSPEC];
       for (int n = 0; n < Two::NSPEC; ++n) y[n] = y_n[n] = y2[n];
       const Two::Substep sub = Two::Prepare(y, e0, c2);
@@ -152,9 +153,10 @@ int main(int argc, char *argv[]) {
   std::printf("  no sulfur: %d of 100 states differ from NCR,O3; with sulfur: electron "
               "change minus S charge change %.2e per H, S ions over x_S %.2e, %d "
               "negative\n", n_diff, worst_charge, worst_over, n_neg);
-  report.Expect(n_diff == 0, "no sulfur: the two-ladder solve equals NCR,O3 bit for bit");
+  report.Expect(n_diff == 0,
+                "no sulfur: the two-element solve equals NCR,O3 bit for bit");
   report.ExpectNear(worst_charge, 0.0, 0.0, 1.0e-15,
-                    "S ladder update: electrons change by the S ions' charge change");
+                    "S update: electrons change by the S ions' charge change");
   report.Expect(n_neg == 0 && worst_over <= 1.0e-12,
                 "S ions non-negative and within the sulfur abundance");
   return report.ExitCode();

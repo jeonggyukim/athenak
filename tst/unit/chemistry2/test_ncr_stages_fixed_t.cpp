@@ -3,9 +3,9 @@
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file test_ncr_ladders_fixed_t.cpp
-//! \brief NCR with oxygen, sulfur and nitrogen ladders ("NCR,N3,O3,S4") in one zone at
-//!        fixed T (species updates only), n_H 1 cm^-3, no radiation, no grains, run to
+//! \file test_ncr_stages_fixed_t.cpp
+//! \brief NCR with tracked oxygen, sulfur and nitrogen ions ("NCR,N3,O3,S4") in one zone
+//!        at fixed T (species updates only), n_H 1 cm^-3, no radiation, no grains, run to
 //!        equilibrium in hot gas: each element's tracked stages and El_high against
 //!        CHIANTI v11 CIE at log T 4.75-7, and the sulfur and nitrogen charge against
 //!        the CHIANTI mean charge. Values in parentheses are CHIANTI's. In warm gas
@@ -31,13 +31,13 @@ namespace {
 
 using test_abund::X_HE;
 namespace ci = chemistry2::ions;
-using Net = chemistry2::IonNetwork<chemistry2::NCRTabulated, ci::Ladder<7, 3>,
-                                   ci::Ladder<8, 3>, ci::Ladder<16, 4>>;
-using One = chemistry2::IonNetwork<chemistry2::NCRTabulated, ci::Ladder<8, 3>>;
+using Net = chemistry2::IonNetwork<chemistry2::NCRTabulated, ci::IonStages<7, 3>,
+                                   ci::IonStages<8, 3>, ci::IonStages<16, 4>>;
+using One = chemistry2::IonNetwork<chemistry2::NCRTabulated, ci::IonStages<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
 template <class M, std::size_t... Is>
-void UpdateLadders(Real *y, const Real *y_n, const Real e, const typename M::Cell &c,
+void UpdateStages(Real *y, const Real *y_n, const Real e, const typename M::Cell &c,
                    const typename M::Substep &sub, const Real h,
                    std::index_sequence<Is...>) {
   (M::template Update<M::FIRST[Is]>(y, y_n, e, c, sub, h), ...);
@@ -55,15 +55,15 @@ void Equilibrate(Real *y, const typename M::Cell &c, const Real T) {
     Real y_n[M::NSPEC];
     for (int k = 0; k < M::NSPEC; ++k) y_n[k] = y[k];
     M::template Update<M::IH2>(y, y_n, e, c, sub, h);
-    UpdateLadders<M>(y, y_n, e, c, sub, h, std::make_index_sequence<M::NL>{});
+    UpdateStages<M>(y, y_n, e, c, sub, h, std::make_index_sequence<M::NL>{});
   }
 }
 
 template <class N, std::size_t I>
 void SetTable(typename N::Settings *st, const ci::IonRateData &data,
               const std::string &dir) {
-  using L = typename N::template LadderAt<I>;
-  st->ions[I] = N::template LadderTable<I>(data, st->base.table.grid,
+  using L = typename N::template StagesAt<I>;
+  st->ions[I] = N::template StagesTable<I>(data, st->base.table.grid,
                                            dir + "../cie/chianti_v11/");
   std::vector<std::string> names;
   for (int k = 0; k < L::N_COOL; ++k) {
