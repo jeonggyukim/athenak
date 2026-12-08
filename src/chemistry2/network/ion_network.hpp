@@ -189,17 +189,23 @@ struct IonNetwork {
     return c;
   }
 
+  //! Species row of ladder I's ion of charge q (1 .. NION)
+  template <std::size_t I>
+  KOKKOS_INLINE_FUNCTION static constexpr int IonRow(const int q) {
+    constexpr int F = FIRST[I];
+    return F + q - 1;
+  }
+
   //! Adds ladder I's ion line cooling at the located T to cool and dcool
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static void AddIonCooling(const Real *y, const Slot &s,
                                                    const Real dw, const Real n_e,
                                                    const Cell &c, Real *cool,
                                                    Real *dcool) {
-    constexpr int F = FIRST[I];
     for (int k = 0; k < LadderAt<I>::N_COOL; ++k) {
       Real ln_l, dln_l_dw;
       c.cool[I].LnLambda(s, n_e, k, &ln_l, &dln_l_dw);
-      const Real term = n_e*y[F + k]*Kokkos::exp(ln_l);
+      const Real term = n_e*y[IonRow<I>(k + 1)]*Kokkos::exp(ln_l);
       *cool += term;
       *dcool += term*dln_l_dw*dw;
     }
@@ -238,18 +244,16 @@ struct IonNetwork {
   //! Ions of ladder I per H
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static Real LadderIons(const Real *y) {
-    constexpr int F = FIRST[I];
     Real ions = 0.0;
-    for (int q = 1; q <= LadderAt<I>::NION; ++q) ions += y[F + q - 1];
+    for (int q = 1; q <= LadderAt<I>::NION; ++q) ions += y[IonRow<I>(q)];
     return ions;
   }
 
   //! Electrons from ladder I's ions per H
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static Real IonCharge(const Real *y) {
-    constexpr int F = FIRST[I];
     Real q_sum = 0.0;
-    for (int q = 1; q <= LadderAt<I>::NION; ++q) q_sum += q*y[F + q - 1];
+    for (int q = 1; q <= LadderAt<I>::NION; ++q) q_sum += q*y[IonRow<I>(q)];
     return q_sum;
   }
 
@@ -319,7 +323,7 @@ struct IonNetwork {
       Real xn[N], x[N];
       Real ions_n = 0.0;
       for (int q = 1; q <= Q; ++q) {
-        xn[q] = y_n[K + q - 1];
+        xn[q] = y_n[IonRow<I>(q)];
         ions_n += xn[q];
       }
       const Real x_el = cl.x_el[I];
@@ -327,7 +331,7 @@ struct IonNetwork {
       const Real src[N] = {}, loss[N] = {};
       ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);
       const Real q_old = IonCharge<I>(y);
-      for (int q = 1; q <= Q; ++q) y[K + q - 1] = x[q];
+      for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
       y[IE] += IonCharge<I>(y) - q_old;
     }
   }
