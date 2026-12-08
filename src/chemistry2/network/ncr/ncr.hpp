@@ -526,8 +526,10 @@ struct NCRNetwork {
           terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
     cooling += ionized::CoolingHII(x_e, y[IH_PLUS], n_h, T, ncr::AlphaBHII(T));
-    cooling += Thermo::CoolingH2diss(x_hi, x_h2, sub.k_h2_h*n_h, sub.k_h2_h2*n_h);
-    cooling += Thermo::CoolingHIion(x_hi, x_e, sub.k_coll_hi*n_h);
+    const terms::CollisionalState<Real> cs{x_hi, x_h2, x_e, 0.0, sub.k_h2_h*n_h,
+                                           sub.k_h2_h2*n_h, sub.k_coll_hi*n_h, 0.0, 0.0};
+    cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
+    cooling += terms::TermList<terms::HICollIon>::Sum<Real>(cs).cooling_h;
     // hot gas: blend toward the CIE helium and metal (and optionally hydrogen) cooling
     if (T > c.s.temp_hot0) {
       Real cie = 0.0;
