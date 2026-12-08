@@ -46,7 +46,7 @@ int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
   static_assert(G::NAME == "GOW17,O3");
-  static_assert(G::NSPEC == Tab::NSPEC + 1 && G::ADOPTED[0] == Tab::IO_PLUS);
+  static_assert(G::NSPEC == Tab::NSPEC + 2 && G::ADOPTED[0] == Tab::IO_PLUS);
   static_assert(G::FIRST[0] == Tab::IO_PLUS && IO2 == Tab::NSPEC);
   static_assert(std::is_same_v<G::UpdateOrder, Tab::UpdateOrder>);
   static_assert(G::CUSTOM_UPDATE<Tab::IO_PLUS> && G::CUSTOM_UPDATE<Tab::ICO>);

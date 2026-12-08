@@ -70,7 +70,7 @@ constexpr bool AdoptionsValid() {
 template <class Core, class... L>
 constexpr std::array<int, sizeof...(L)> AppendedRows() {
   const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
-  const int nion[] = {L::NION...};
+  const int nion[] = {L::NROW...};
   std::array<int, sizeof...(L)> first = {};
   int f = Core::NSPEC;
   for (std::size_t i = 0; i < sizeof...(L); ++i) {
@@ -95,7 +95,7 @@ constexpr std::array<int, sizeof...(L)> FirstRows() {
 template <class Core, class... L>
 constexpr int AppendedCount() {
   const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
-  const int nion[] = {L::NION...};
+  const int nion[] = {L::NROW...};
   int n = 0;
   for (std::size_t i = 0; i < sizeof...(L); ++i) n += nion[i] - (a[i] >= 0 ? 1 : 0);
   return n;
@@ -197,7 +197,7 @@ struct IonNetwork {
     const std::array<int, NL> a = ion_detail::AdoptedRows<Base, Ladders...>();
     int f = Base::NSPEC, i = 0;
     ([&] {
-      for (int q = (a[i] >= 0 ? 2 : 1); q <= Ladders::NION; ++q) r[f++] = Ladders::Row(q);
+      for (int q = (a[i] >= 0 ? 2 : 1); q <= Ladders::NROW; ++q) r[f++] = Ladders::Row(q);
       ++i;
     }(), ...);
     return r;
@@ -300,7 +300,7 @@ struct IonNetwork {
     return c;
   }
 
-  //! Species row of ladder I's ion of charge q (1 .. NION)
+  //! Species row of ladder I's ion of charge q (1 .. NION), or of El_high (NION + 1)
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static constexpr int IonRow(const int q) {
     constexpr int F = FIRST[I], A = APPENDED[I];
@@ -364,7 +364,7 @@ struct IonNetwork {
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static Real LadderIons(const Real *y) {
     Real ions = 0.0;
-    for (int q = 1; q <= LadderAt<I>::NION; ++q) ions += y[IonRow<I>(q)];
+    for (int q = 1; q <= LadderAt<I>::NROW; ++q) ions += y[IonRow<I>(q)];
     return ions;
   }
 
@@ -372,7 +372,7 @@ struct IonNetwork {
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static Real IonCharge(const Real *y) {
     Real q_sum = 0.0;
-    for (int q = 1; q <= LadderAt<I>::NION; ++q) q_sum += q*y[IonRow<I>(q)];
+    for (int q = 1; q <= LadderAt<I>::NROW; ++q) q_sum += q*y[IonRow<I>(q)];
     return q_sum;
   }
 
@@ -475,8 +475,10 @@ struct IonNetwork {
         xn[q] = y_n[IonRow<I>(q)];
         ions_n += xn[q];
       }
-      const Real x_el =
+      // the tracked stages share the atomic pool less the higher ions
+      Real x_el =
           Base::template AtomicPool<LadderAt<I>::ATOMIC_NUMBER>(y_n, cl.base);
+      if constexpr (LadderAt<I>::HIGH) x_el -= y_n[IonRow<I>(LadderAt<I>::NROW)];
       xn[0] = Kokkos::fmax(x_el - ions_n, 0.0);
       ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);
       if constexpr (STORES_ELECTRONS) {

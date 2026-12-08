@@ -61,7 +61,7 @@ typename Net::Settings MakeSettings(const std::string &dir) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  static_assert(New::NSPEC == Old::NSPEC && New::ILADDER == Old::ILADDER);
+  static_assert(New::NSPEC == Old::NSPEC + 1 && New::ILADDER == Old::ILADDER);
 
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
@@ -110,7 +110,8 @@ int main(int argc, char *argv[]) {
     const int so_n = chemistry2::SemiImplicit<Old>::Solve(si, co, 0.0, 0.1, yo, eo);
     const int sn_n = chemistry2::SemiImplicit<New>::Solve(si, cn, 0.0, 0.1, yn, en);
     same = same && so_n == sn_n && Same(eo, en);
-    for (int n = 0; n < New::NSPEC; ++n) same = same && Same(yo[n], yn[n]);
+    for (int n = 0; n < Old::NSPEC; ++n) same = same && Same(yo[n], yn[n]);
+    same = same && yn[Old::NSPEC] == 0.0;  // O_high stays empty with its rates off
     if (!same) {
       if (n_diff < 5) std::printf("  differs: n_H %.3g, T0 %.3g\n", n_h, T0);
       ++n_diff;
