@@ -9,7 +9,8 @@
 //! \brief Collisional ionization equilibrium (CIE) ion fractions and per-ion cooling of
 //!        one element from CHIANTI v11 (inputs/chemistry2/cie/chianti_v11/ioneq_<El>.txt,
 //!        cool_<El>.txt), read on the host. cool_<El>.txt is the total per ion per
-//!        electron in the low-density limit [erg cm^3 s^-1], on 121 points of
+//!        electron in the low-density limit [erg cm^3 s^-1] (bound-bound, free-free,
+//!        free-bound, two-photon; its header says bound-bound), on 121 points of
 //!        log10 T = 3 ... 9. Ported from Tigris gow17_cie_tables.hpp (CIEElement).
 
 #include <algorithm>

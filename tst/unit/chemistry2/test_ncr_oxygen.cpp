@@ -112,6 +112,19 @@ int main(int argc, char *argv[]) {
     const Real fd = (Net::IonCooling(yc, T + h, c, sub, &dp) -
                      Net::IonCooling(yc, T - h, c, sub, &dm))/(2*h);
     report.ExpectNear(d0, fd, 1e-5, 0.0, "ion cooling T derivative");
+    // O_high: value against its CHIANTI CIE cooling per ion, and the T derivative
+    Real yh[Net::NSPEC] = {};
+    yh[Net::IE] = 1.0;
+    yh[5] = 1.0e-4;
+    const Real th = 3.0e5, hh = 1e-7*th;
+    const chemistry2::ions::CIEElement cie(dir + "../cie/chianti_v11/", "O", 8);
+    Real dh, dhp, dhm;
+    const double got_h = Net::IonCooling(yh, th, c, sub, &dh)/1.0e-4;
+    report.ExpectNear(got_h, cie.HighCooling(th, 2), 1e-2, 0.0,
+                      "O_high cooling vs CHIANTI CIE at 3e5 K");
+    const Real fdh = (Net::IonCooling(yh, th + hh, c, sub, &dhp) -
+                      Net::IonCooling(yh, th - hh, c, sub, &dhm))/(2*hh);
+    report.ExpectNear(dh, fdh, 1e-5, 0.0, "O_high cooling T derivative");
   }
   return report.ExitCode();
 }
