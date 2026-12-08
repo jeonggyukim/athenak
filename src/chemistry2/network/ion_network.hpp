@@ -458,10 +458,13 @@ struct IonNetwork {
       if constexpr (ADOPTS) {
         const ions::StageOneTerms t =
             Base::template AdoptedIonTerms<LadderAt<I>::ATOMIC_NUMBER>(y, cl.base, sub);
+        // reservoir form, as the core's own El+ update: El+ formed from molecules comes
+        // out of the neutral and El+ lost to molecules returns to it, so the pool is
+        // held at its value at the start of the substep
         up[0] += t.up0;
-        dn[1] += t.dn1;
+        dn[1] += t.dn1 + t.loss1;
+        src[0] = -t.src1;
         src[1] = t.src1;
-        loss[1] = t.loss1;
       }
       Real xn[N], x[N];
       Real ions_n = 0.0;

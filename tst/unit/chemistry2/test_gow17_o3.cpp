@@ -5,11 +5,11 @@
 //========================================================================================
 //! \file test_gow17_o3.cpp
 //! \brief GOW17,O3: the oxygen ladder takes over GOW17's O+ row and adds O++. Checked:
-//!        names, rows and update order; one ladder update balances the oxygen pool
-//!        against the molecular source and loss; and over random one-zone solves
-//!        (n_H 1e-2-1e3 cm^-3, T 10 K-1e6 K, G0 1e-3-10, xi_cr 1e-17-1e-15 s^-1) every
-//!        abundance stays finite and non-negative and every element budget closes. A
-//!        smoke test, not a physics check.
+//!        names, rows and update order; with the ladder's own rates and cooling zeroed
+//!        and no O++, a full solve equals plain GOW17 (T <= 1e4 K); and over random
+//!        one-zone solves (n_H 1e-2-1e3 cm^-3, T 10 K-1e6 K, G0 1e-3-10, xi_cr
+//!        1e-17-1e-15 s^-1) every abundance stays finite and non-negative and no element
+//!        remainder goes negative. Not a physics check against Tigris.
 
 #include <cmath>
 #include <cstdio>
@@ -65,17 +65,24 @@ int main(int argc, char *argv[]) {
                                                base.table.grid, 8, 2);
   st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
       base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
+  // the ladder's own rates and line cooling zeroed (ln Lambda = -1000)
+  G::Settings sz = st;
+  sz.ions[0] = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
+                                               base.table.grid, 8, 2);
+  Kokkos::deep_copy(sz.ions[0].data, 0.0);
+  sz.cool[0] = chemistry2::ions::BuildIonCoolingTable(
+      base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
+  Kokkos::deep_copy(sz.cool[0].data, -1000.0);
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
 
   int n_bad = 0, n_states = 0;
-  double worst_budget = 0.0, worst_pool = 0.0;
+  double worst_budget = 1.0, worst_plain = 0.0;
   for (int i = 0; i < 200; ++i) {
     const Real n_h = LogU(1.0e-2, 1.0e3), T0 = LogU(10.0, 1.0e6);
     const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
         n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
-    const G::Cell c = G::MakeCell(1.0, GAMMA, st, uf,
-                                  chemistry2::CellInputs{LogU(1.0e-3, 10.0),
-                                                         LogU(1.0e-17, 1.0e-15), 0.0});
+    const chemistry2::CellInputs in{LogU(1.0e-3, 10.0), LogU(1.0e-17, 1.0e-15), 0.0};
+    const G::Cell c = G::MakeCell(1.0, GAMMA, st, uf, in);
     Real y[G::NSPEC] = {};
     y[Tab::IH2] = 0.5*U01()*U01();
     y[Tab::IH_PLUS] = (1.0 - 2.0*y[Tab::IH2])*U01()*U01();
@@ -89,20 +96,27 @@ int main(int argc, char *argv[]) {
     const Real x_e = chemistry2::Electrons<G>(y);
     Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], X_HE, x_e, GAMMA)*T0/U_ENERGY;
 
-    // one ladder update by hand: the new oxygen atoms and ions equal the pool plus the
-    // molecular source minus the loss over the step
-    if (i < 50) {
-      Real yu[G::NSPEC], y_n[G::NSPEC];
-      for (int n = 0; n < G::NSPEC; ++n) yu[n] = y_n[n] = y[n];
-      const G::Substep sub = G::Prepare(yu, e, c);
-      const Real h = 1.0e-3;
-      const chemistry2::ions::StageOneTerms t = Tab::AdoptedIonTerms<8>(yu, c.base, sub);
-      const Real pool = Tab::AtomicPool<8>(y_n, c.base);
-      G::Update<Tab::IO_PLUS>(yu, y_n, e, c, sub, h);
-      // O atoms left = pool + h (src - loss x_O+) - O+ - O++, never negative
-      const Real o_atoms = pool + h*(t.src1 - t.loss1*yu[Tab::IO_PLUS]) -
-                           yu[Tab::IO_PLUS] - yu[IO2];
-      worst_pool = std::fmin(worst_pool, o_atoms/X_O);
+    // with the ladder's own rates and cooling zeroed and no O++, a full solve equals
+    // plain GOW17 (the ladder adds only collisional ionization, recombination and O++)
+    if (i < 100) {
+      const G::Cell cz = G::MakeCell(1.0, GAMMA, sz, uf, in);
+      const Tab::Cell cp = Tab::MakeCell(1.0, GAMMA, base, uf, in);
+      Real yz[G::NSPEC], yp[Tab::NSPEC];
+      for (int n = 0; n < Tab::NSPEC; ++n) yz[n] = yp[n] = y[n];
+      yz[IO2] = 0.0;
+      const Real x_e0 = chemistry2::Electrons<Tab>(yp);
+      const Real T1 = Kokkos::fmin(T0, 1.0e4);
+      Real ez =
+          n_h*chemistry2::Thermo::CvCold(yp[Tab::IH2], X_HE, x_e0, GAMMA)*T1/U_ENERGY;
+      Real ep = ez;
+      chemistry2::SemiImplicit<G>::Solve(si, cz, 0.0, 0.1, yz, ez);
+      chemistry2::SemiImplicit<Tab>::Solve(si, cp, 0.0, 0.1, yp, ep);
+      const Real x_elem[Tab::NSPEC] = {X_HE, X_O, X_C, X_C, X_C, X_C, 1.0, 1.0, 1.0, 1.0,
+                                       X_O, X_SI};
+      for (int n = 0; n < Tab::NSPEC; ++n) {
+        worst_plain = std::fmax(worst_plain, std::fabs(yz[n] - yp[n])/x_elem[n]);
+      }
+      worst_plain = std::fmax(worst_plain, std::fabs(ez/ep - 1.0));
     }
 
     chemistry2::SemiImplicit<G>::Solve(si, c, 0.0, 0.1, y, e);
@@ -122,11 +136,12 @@ int main(int argc, char *argv[]) {
       ++n_bad;
     }
   }
-  std::printf("  %d of %d states bad; most negative element remainder %.2e, O atoms "
-              "after one ladder update %.2e (relative)\n", n_bad, n_states, worst_budget,
-              worst_pool);
+  std::printf("  %d of %d states bad; smallest element remainder %.2e (relative); "
+              "zeroed ladder vs plain GOW17: max |dy|/x_elem, |de/e| %.2e\n", n_bad,
+              n_states, worst_budget, worst_plain);
   report.Expect(n_bad == 0, "abundances finite and non-negative, electrons >= 0");
-  report.Expect(worst_budget >= -1.0e-10, "element budgets close (remainders >= 0)");
-  report.Expect(worst_pool >= -1.0e-12, "ladder update leaves O atoms >= 0");
+  report.Expect(worst_budget >= -1.0e-10, "element remainders non-negative");
+  report.ExpectNear(worst_plain, 0.0, 0.0, 1.0e-11,
+                    "ladder's own rates zeroed: GOW17,O3 equals plain GOW17");
   return report.ExitCode();
 }
