@@ -63,7 +63,7 @@ bool Same(const Real a, const Real b) { return std::memcmp(&a, &b, sizeof(Real))
 
 Real SulfurCharge(const Real *y) {
   constexpr int J = Two::FIRST[1];
-  return y[J] + 2.0*y[J + 1] + 3.0*y[J + 2];
+  return y[J] + 2.0*y[J + 1] + 3.0*y[J + 2] + 4.0*y[J + 3];  // S+ .. S3+, S_high
 }
 }  // namespace
 
@@ -79,13 +79,14 @@ int main(int argc, char *argv[]) {
   s1.base.table = chemistry2::ncr::BuildNCRTable();
   NCRTabulated::RemoveCoolingOf<8>(s1.base);
   const chemistry2::RowGrid grid = s1.base.table.grid;
-  s1.ions[0] = chemistry2::ions::BuildIonTable(data, grid, 8, 2);
+  const std::string cie_dir = dir + "../cie/chianti_v11/";
+  s1.ions[0] = One::LadderTable<0>(data, grid, cie_dir);
   s1.cool[0] = chemistry2::ions::BuildIonCoolingTable(grid, dir + "ion_cooling/",
                                                       {"o_2", "o_3"});
   Two::Settings s2{s1.base, {}, {}};
   s2.ions[0] = s1.ions[0];
   s2.cool[0] = s1.cool[0];
-  s2.ions[1] = chemistry2::ions::BuildIonTable(data, grid, 16, 3);
+  s2.ions[1] = Two::LadderTable<1>(data, grid, cie_dir);
   s2.cool[1] = chemistry2::ions::BuildIonCoolingTable(grid, dir + "ion_cooling/", {});
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
 
@@ -143,7 +144,7 @@ int main(int argc, char *argv[]) {
       Real e2 = e0;
       chemistry2::SemiImplicit<Two>::Solve(si, c2, 0.0, 0.1, y2, e2);
       Real s_sum = 0.0;
-      for (int q = 1; q <= 3; ++q) {
+      for (int q = 1; q <= 4; ++q) {
         if (!(y2[J + q - 1] >= 0.0)) ++n_neg;
         s_sum += y2[J + q - 1];
       }

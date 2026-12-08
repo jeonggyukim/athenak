@@ -14,6 +14,7 @@
 #include <string>
 
 #include "athena.hpp"
+#include "chemistry2/ions/cie_element.hpp"
 #include "chemistry2/ions/ion_ladder.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/ions/rates/ct_rate.hpp"
@@ -44,16 +45,20 @@ struct IonRateData {
   }
 };
 
-//! Table of the n_links links of element Z (stages 0 .. n_links), on grid
+//! Table of the n_links links of element Z (stages 0 .. n_links), on grid. With cie,
+//! stage n_links is the higher ions El_high, and the last link's recombinations are
+//! weighted by phi, the CIE share of El_high in its lowest stage.
 inline RowTable BuildIonTable(const IonRateData &d, const RowGrid &grid, const int z,
-                              const int n_links) {
+                              const int n_links, const CIEElement *cie = nullptr) {
   return BuildRowTable(grid, n_links*LINK_COLS, [&](Real T, Real *row) {
     for (int q = 0; q < n_links; ++q) {
       Real *r = row + q*LINK_COLS;
+      const Real phi =
+          (cie != nullptr && q == n_links - 1) ? cie->LowestHighShare(T, q) : 1.0;
       r[L_CI] = d.ci.Rate(z, z - q, T);
-      r[L_CT_ION] = d.ct.CtIon(z, z - q, T);        // X^q + H+ -> X^(q+1) + H
-      r[L_REC] = d.rec.Rate(z, z - q - 1, T);       // X^(q+1) + e -> X^q
-      r[L_CT_REC] = d.ct.CtRec(z, z - q - 1, T);    // X^(q+1) + H -> X^q + H+
+      r[L_CT_ION] = d.ct.CtIon(z, z - q, T);          // X^q + H+ -> X^(q+1) + H
+      r[L_REC] = phi*d.rec.Rate(z, z - q - 1, T);     // X^(q+1) + e -> X^q
+      r[L_CT_REC] = phi*d.ct.CtRec(z, z - q - 1, T);  // X^(q+1) + H -> X^q + H+
     }
   });
 }

@@ -246,12 +246,24 @@ struct IonNetwork {
     Kokkos::Array<ions::IonCoolingTable, NL> cool;  // ion line cooling, same grid
   };
 
+  //! Rate table of ladder I: one link per stored stage, the last into El_high when HIGH
+  template <std::size_t I>
+  static RowTable LadderTable(const ions::IonRateData &data, const RowGrid &grid,
+                              const std::string &cie_dir) {
+    using L = LadderAt<I>;
+    if constexpr (L::HIGH) {
+      const ions::CIEElement cie(cie_dir, std::string(L::FILE_STEM), L::ATOMIC_NUMBER);
+      return ions::BuildIonTable(data, grid, L::ATOMIC_NUMBER, L::NROW, &cie);
+    } else {
+      return ions::BuildIonTable(data, grid, L::ATOMIC_NUMBER, L::NION);
+    }
+  }
+
   template <std::size_t I>
   static void ReadLadder(Settings *s, const ions::IonRateData &data,
-                         const std::string &dir) {
+                         const std::string &dir, const std::string &cie_dir) {
     using L = LadderAt<I>;
-    s->ions[I] = ions::BuildIonTable(data, Base::Grid(s->base), L::ATOMIC_NUMBER,
-                                     L::NION);
+    s->ions[I] = LadderTable<I>(data, Base::Grid(s->base), cie_dir);
     std::vector<std::string> names;
     for (int k = 0; k < L::N_COOL; ++k) {
       names.push_back(std::string(L::FILE_STEM) + "_" + std::to_string(k + 2));
@@ -261,10 +273,10 @@ struct IonNetwork {
   }
 
   template <std::size_t... Is>
-  static void ReadLadders(Settings *s, const std::string &dir,
+  static void ReadLadders(Settings *s, const std::string &dir, const std::string &cie_dir,
                           std::index_sequence<Is...>) {
     const ions::IonRateData data(dir);
-    (ReadLadder<Is>(s, data, dir), ...);
+    (ReadLadder<Is>(s, data, dir, cie_dir), ...);
   }
 
   static Settings ReadSettings(ParameterInput *pin, const std::string &b) {
@@ -275,7 +287,9 @@ struct IonNetwork {
     if (pin->GetOrAddString(b, "network", "") != std::string(NAME)) return s;
     const std::string dir = pin->GetOrAddString(b, "ion_data_dir",
                                                 DataPath("inputs/chemistry2/ions/"));
-    ReadLadders(&s, dir, Ladder{});
+    const std::string cie_dir = pin->GetOrAddString(
+        b, "cie_data_dir", DataPath("inputs/chemistry2/cie/chianti_v11/"));
+    ReadLadders(&s, dir, cie_dir, Ladder{});
     return s;
   }
 
@@ -442,7 +456,7 @@ struct IonNetwork {
       }
     } else {
       constexpr int I = LADDER_OF<K>;
-      constexpr int Q = LadderAt<I>::NION;  // top tracked charge
+      constexpr int Q = LadderAt<I>::NROW;  // top stored stage: El_high when HIGH
       constexpr int N = Q + 1;
       ions::IonCoefficients k[N];
       ions::LookupIon<N>(cl.ions[I], Base::RateSlot(sub), k);
@@ -475,10 +489,8 @@ struct IonNetwork {
         xn[q] = y_n[IonRow<I>(q)];
         ions_n += xn[q];
       }
-      // the tracked stages share the atomic pool less the higher ions
-      Real x_el =
+      const Real x_el =
           Base::template AtomicPool<LadderAt<I>::ATOMIC_NUMBER>(y_n, cl.base);
-      if constexpr (LadderAt<I>::HIGH) x_el -= y_n[IonRow<I>(LadderAt<I>::NROW)];
       xn[0] = Kokkos::fmax(x_el - ions_n, 0.0);
       ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);
       if constexpr (STORES_ELECTRONS) {

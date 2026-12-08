@@ -43,15 +43,25 @@ typename Net::Settings MakeSettings(const std::string &dir) {
                             chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);
-  auto ions = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
-                                              st.base.table.grid, 8, 2);
+  const chemistry2::ions::IonRateData data(dir);
   auto cool = chemistry2::ions::BuildIonCoolingTable(
       st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
   if constexpr (std::is_same_v<Net, Old>) {
-    st.ions = ions;
+    st.ions = chemistry2::ions::BuildIonTable(data, st.base.table.grid, 8, 2);
     st.cool = cool;
   } else {
-    st.ions[0] = ions;
+    // the O++ -> O_high link with no ionization: O_high is never formed
+    namespace ci = chemistry2::ions;
+    st.ions[0] = chemistry2::BuildRowTable(
+        st.base.table.grid, 3*ci::LINK_COLS, [&](Real T, Real *row) {
+          for (int q = 0; q < 3; ++q) {
+            Real *r = row + q*ci::LINK_COLS;
+            r[ci::L_CI] = (q < 2) ? data.ci.Rate(8, 8 - q, T) : 0.0;
+            r[ci::L_CT_ION] = (q < 2) ? data.ct.CtIon(8, 8 - q, T) : 0.0;
+            r[ci::L_REC] = data.rec.Rate(8, 7 - q, T);
+            r[ci::L_CT_REC] = data.ct.CtRec(8, 7 - q, T);
+          }
+        });
     st.cool[0] = cool;
   }
   return st;

@@ -42,8 +42,8 @@ int main(int argc, char *argv[]) {
                    chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);  // as Net::ReadSettings
-  st.ions[0] = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
-                                               st.base.table.grid, 8, 2);
+  st.ions[0] = Net::LadderTable<0>(chemistry2::ions::IonRateData(dir), st.base.table.grid,
+                                   dir + "../cie/chianti_v11/");
   st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
       st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
   const Real n_h = 1.0;
