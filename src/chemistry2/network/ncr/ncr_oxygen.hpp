@@ -70,7 +70,7 @@ struct NCROxygen {
 
   static Settings ReadSettings(ParameterInput *pin, const std::string &b) {
     Settings s{Base::ReadSettings(pin, b), RowTable(), ions::IonCoolingTable()};
-    s.base.nebular = false;  // the ladder ions cool by their own lines (as Tigris)
+    Base::RemoveCoolingOf<8>(s.base);  // the ladder ions cool by their own lines
     // the ion data are read only when this chemical network is the one selected
     if (pin->GetOrAddString(b, "network", "") != std::string(NAME)) return s;
     const std::string dir = pin->GetOrAddString(b, "ion_data_dir",
@@ -92,8 +92,8 @@ struct NCROxygen {
   KOKKOS_INLINE_FUNCTION static Cell MakeCell(const Real rho, const Real gamma,
                                               const Settings &s, const UnitFactors &u,
                                               const CellInputs &in) {
-    return Cell{Base::MakeCell(rho, gamma, s.base, u, in), s.ions, s.cool,
-                ncr::X_O_STD*s.base.zg};
+    const Base::Cell base = Base::MakeCell(rho, gamma, s.base, u, in);
+    return Cell{base, s.ions, s.cool, Base::ElementAbundance<8>(base)};
   }
 
   //! Ion line cooling [erg s^-1 per H] at T, and its T derivative
@@ -132,7 +132,7 @@ struct NCROxygen {
     Substep sub = Base::Prepare(y, e, c.base);
     Real ions = 0.0;
     for (int q = 1; q <= Q; ++q) ions += y[2 + q];
-    sub.x_oi = Kokkos::fmax(c.x_o - ions - sub.x_co, ncr::TINY);
+    Base::SetNeutralAtom<8>(sub, c.x_o - ions);
     return sub;
   }
 
@@ -161,8 +161,8 @@ struct NCROxygen {
                                             const Real h) {
     if constexpr (K == IH2) {
       Base::template Update<IH2>(y, y_n, e, cl.base, sub, h);
-      // NCR counts O+ as x_H+ x_O; the stored oxygen ions replace that term
-      y[IE] += IonCharge(y_n) - y[IH_PLUS]*cl.x_o;
+      // the stored oxygen ions replace NCR's own oxygen electrons
+      y[IE] += IonCharge(y_n) - Base::CoreElectronsOf<8>(y, sub, cl.base);
     } else {
       static_assert(K == IO1, "NCR_oxygen's custom updates: H2/H+ block, oxygen");
       constexpr int N = Q + 1;

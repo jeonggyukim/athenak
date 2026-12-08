@@ -323,6 +323,38 @@ struct NCRNetwork {
     sub.x_oi = Kokkos::fmax(ncr::X_O_STD*c.s.zg - x_oii - sub.x_co, ncr::TINY);
   }
 
+  // Hooks for an ion ladder of element Z attached to NCR (oxygen only)
+
+  //! Gas-phase abundance of element Z per H
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static Real ElementAbundance(const Cell &c) {
+    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
+    return ncr::X_O_STD*c.s.zg;
+  }
+
+  //! Neutral atoms of Z from the part not in the ladder's ions (CO removed, floored)
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static void SetNeutralAtom(Substep &sub,
+                                                    const Real x_not_ionized) {
+    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
+    sub.x_oi = Kokkos::fmax(x_not_ionized - sub.x_co, ncr::TINY);
+  }
+
+  //! Electrons NCR assigns to element Z (O+ following H+), which the ladder replaces
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static Real CoreElectronsOf(const Real *y, const Substep &,
+                                                     const Cell &c) {
+    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
+    return y[IH_PLUS]*ElementAbundance<Z>(c);
+  }
+
+  //! Drop NCR's own cooling of element Z (the nebular fit holds the O II, O III lines)
+  template <int Z>
+  static void RemoveCoolingOf(Settings &s) {
+    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
+    s.nebular = false;
+  }
+
   //! Everything a substep needs at the current state: T, H I, the T-only coefficients,
   //! the closures, and the creation and destruction rates of H+ and H2
   KOKKOS_INLINE_FUNCTION static Substep Prepare(const Real *y, const Real e,
