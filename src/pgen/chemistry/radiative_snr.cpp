@@ -266,6 +266,8 @@ void ProblemGenerator::RadiativeSNR(ParameterInput *pin, const bool restart) {
         ambient[n] = 0.01;
         ejecta[n] = chemistry2::ncr::X_EL_MAX;
       }
+      // oxygen ladder: ejecta oxygen in its top tracked stage
+      if (s == "O++") ejecta[n] = zg*chemistry2::ncr::X_O_STD;
     }
   }
   // copy the ambient abundances to the device
