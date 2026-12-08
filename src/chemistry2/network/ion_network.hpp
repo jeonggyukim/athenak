@@ -443,11 +443,26 @@ struct IonNetwork {
       constexpr int N = Q + 1;
       ions::IonCoefficients k[N];
       ions::LookupIon<N>(cl.ions[I], Base::RateSlot(sub), k);
+      constexpr bool ADOPTS = ADOPTED[I] >= 0;
+      if constexpr (ADOPTS) {
+        // El <-> El+ charge transfer with H comes from the core's own coefficients
+        k[0].ct_ion = 0.0;
+        k[1].ct_rec = 0.0;
+      }
       const ions::ChainCell cc =
           Base::template MakeChainCell<IonNetwork>(y, cl.base, sub);
       const Real xi_ph[N] = {};
       Real up[N], dn[N];
       ions::ChainRates<N, false>(k, xi_ph, 0.0, false, false, 0.0, cc, up, dn);
+      Real src[N] = {}, loss[N] = {};
+      if constexpr (ADOPTS) {
+        const ions::StageOneTerms t =
+            Base::template AdoptedIonTerms<LadderAt<I>::ATOMIC_NUMBER>(y, cl.base, sub);
+        up[0] += t.up0;
+        dn[1] += t.dn1;
+        src[1] = t.src1;
+        loss[1] = t.loss1;
+      }
       Real xn[N], x[N];
       Real ions_n = 0.0;
       for (int q = 1; q <= Q; ++q) {
@@ -457,7 +472,6 @@ struct IonNetwork {
       const Real x_el =
           Base::template AtomicPool<LadderAt<I>::ATOMIC_NUMBER>(y_n, cl.base);
       xn[0] = Kokkos::fmax(x_el - ions_n, 0.0);
-      const Real src[N] = {}, loss[N] = {};
       ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);
       if constexpr (STORES_ELECTRONS) {
         const Real q_old = IonCharge<I>(y);

@@ -255,6 +255,45 @@ struct GOW17Network {
   //! Bracket of this substep's T in the rate table
   KOKKOS_INLINE_FUNCTION static Slot RateSlot(const Substep &sub) { return sub.slot; }
 
+  //! Ion-ladder hooks. GOW17 stores O+, which an oxygen ladder takes over; the ghost
+  //! neutral O and the electrons follow from the full species list in MakeGhosts<Full>
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static Real ElementAbundance(const Cell &c) {
+    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+    return c.s.x_o;
+  }
+
+  //! Oxygen in atoms and ions per H: the abundance less OH_x, CO and HCO+
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static Real AtomicPool(const Real *y, const Cell &c) {
+    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+    return Kokkos::fmax(c.s.x_o - y[IOHX] - y[ICO] - y[IHCO_PLUS], 0.0);
+  }
+
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static void SetNeutralAtom(Substep &, const Real) {}
+
+  template <int Z>
+  static void RemoveCoolingOf(Settings &) {
+    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+  }
+
+  //! GOW17's own O+ reactions for the oxygen ladder: charge transfer with H+ and H, O+ +
+  //! H2 -> O, He+ + OH -> O+, O+ + H2 -> OH
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static ions::StageOneTerms AdoptedIonTerms(const Real *y,
+                                                                     const Cell &cl,
+                                                                     const Substep &sub) {
+    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+    using namespace gow17;  // NOLINT(build/namespaces)
+    const Real *k = sub.r.k2;
+    const Real u = cl.u_time;
+    return ions::StageOneTerms{u*k[I2_HP_O]*y[IH_PLUS],
+                               u*(k[I2_OP_H]*sub.g.h + k[I2_OP_H2]*y[IH2]),
+                               u*k[I2_HEP_OH]*y[IHE_PLUS]*y[IOHX],
+                               u*k[I2_OP_H2_OH]*y[IH2]};
+  }
+
   //! Converts a cooling rate [erg s^-1 per H] to d(e)/dt in code units
   KOKKOS_INLINE_FUNCTION static Real EnergyFactor(const Cell &c) {
     return c.u_time*c.n_h*c.inv_u_energy;
