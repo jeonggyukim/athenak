@@ -9,7 +9,7 @@
 //!        electron and the mean charge.
 //!
 //!   usage: chemistry2_cie_table [tracked mask (decimal, bit i = CIE_PIECES[i])]
-//!                               [data dir]
+//!                               [x_He (default 0.1)] [data dir]
 
 #include <cmath>
 #include <cstdio>
@@ -23,9 +23,10 @@ int main(int argc, char *argv[]) {
   namespace ions = chemistry2::ions;
   namespace hot = chemistry2::hot;
   const unsigned tracked = (argc > 1) ? std::strtoul(argv[1], nullptr, 10) : 0u;
-  const std::string dir = (argc > 2) ? argv[2]
+  const Real x_he = (argc > 2) ? std::atof(argv[2]) : 0.1;
+  const std::string dir = (argc > 3) ? argv[3]
       : std::string(ATHENAK_SOURCE_DIR) + "inputs/chemistry2/cie/chianti_v11/";
-  const ions::CIEGenerator gen(dir);
+  const ions::CIEGenerator gen(dir, x_he);
   std::printf("# CIE table, tracked mask %u; Lambda columns per n_H^2 [erg cm^3 s^-1],"
               " metals at Z_g = 1; per element Lambda per atom per electron, q mean"
               " charge\n# log_T Lambda_H Lambda_He Lambda_metal xe_He xe_metal x_e",
