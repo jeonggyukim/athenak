@@ -105,7 +105,7 @@ int main(int argc, char *argv[]) {
   // hot gas: O+, O++ and O_high against CHIANTI v11 CIE (charge transfer with H does not
   // matter once H is ionized); O_high holds O3+ and above
   const chemistry2::ions::CIEElement cie(dir + "../cie/chianti_v11/", "o", 8);
-  double worst_hot = 0.0;
+  double worst_hot = 0.0, worst_q = 0.0;
   for (const Real lt : {4.75, 5.0, 5.25, 5.5, 6.0, 7.0}) {
     const Real T = std::pow(10.0, lt);
     Real y[Net::NSPEC] = {};
@@ -120,8 +120,18 @@ int main(int argc, char *argv[]) {
                 "(CHIANTI %.4f %.4f %.4f)\n",
                 lt, y[I]/x_o, y[I + 1]/x_o, y[I + 2]/x_o, f[1], f[2], f_high);
     for (const Real di : d) worst_hot = std::fmax(worst_hot, std::fabs(di));
+    // electrons per O: O_high at its CIE mean charge
+    const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE, y[Net::IE], GAMMA)*
+                   T/U_ENERGY;
+    Real q_cie = 0.0;
+    for (int q = 1; q <= 8; ++q) q_cie += q*f[q];
+    const Real q_net = Net::IonCharge<0>(y, c, Net::Prepare(y, e, c))/x_o;
+    std::printf("    electrons per O %.4f (CHIANTI %.4f)\n", q_net, q_cie);
+    worst_q = std::fmax(worst_q, std::fabs(q_net - q_cie));
   }
   report.ExpectNear(worst_hot, 0.0, 0.0, 0.07,
                     "O II, O III, O_high within 0.07 of CHIANTI CIE at log T 4.75-7");
+  report.ExpectNear(worst_q, 0.0, 0.0, 0.1,
+                    "electrons per O within 0.1 of CHIANTI CIE at log T 4.75-7");
   return report.ExitCode();
 }

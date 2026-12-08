@@ -47,10 +47,18 @@ struct IonRateData {
 
 //! Table of the n_links links of element Z (stages 0 .. n_links), on grid. With cie,
 //! stage n_links is the higher ions El_high, and the last link's recombinations are
-//! weighted by phi, the CIE share of El_high in its lowest stage.
+//! weighted by phi, the CIE share of El_high in its lowest stage; one more column after
+//! the links, HighChargeColumn, holds the CIE mean charge of El_high less its row
+//! charge n_links.
+inline int HighChargeColumn(const int n_links) { return n_links*LINK_COLS; }
+
 inline RowTable BuildIonTable(const IonRateData &d, const RowGrid &grid, const int z,
                               const int n_links, const CIEElement *cie = nullptr) {
-  return BuildRowTable(grid, n_links*LINK_COLS, [&](Real T, Real *row) {
+  const int ncol = n_links*LINK_COLS + (cie != nullptr ? 1 : 0);
+  return BuildRowTable(grid, ncol, [&](Real T, Real *row) {
+    if (cie != nullptr) {
+      row[HighChargeColumn(n_links)] = cie->HighMeanCharge(T, n_links - 1) - n_links;
+    }
     for (int q = 0; q < n_links; ++q) {
       Real *r = row + q*LINK_COLS;
       const Real phi =

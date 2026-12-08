@@ -53,7 +53,8 @@ typename Net::Settings MakeSettings(const std::string &dir) {
     // the O++ -> O_high link with no ionization: O_high is never formed
     namespace ci = chemistry2::ions;
     st.ions[0] = chemistry2::BuildRowTable(
-        st.base.table.grid, 3*ci::LINK_COLS, [&](Real T, Real *row) {
+        st.base.table.grid, 3*ci::LINK_COLS + 1, [&](Real T, Real *row) {
+          row[ci::HighChargeColumn(3)] = 0.0;  // O_high at its row charge
           for (int q = 0; q < 3; ++q) {
             Real *r = row + q*ci::LINK_COLS;
             r[ci::L_CI] = (q < 2) ? data.ci.Rate(8, 8 - q, T) : 0.0;

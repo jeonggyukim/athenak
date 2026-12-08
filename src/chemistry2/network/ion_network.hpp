@@ -382,11 +382,18 @@ struct IonNetwork {
     return ions;
   }
 
-  //! Electrons from ladder I's ions per H
+  //! Electrons from ladder I's ions per H; El_high at its CIE mean charge at the
+  //! substep temperature
   template <std::size_t I>
-  KOKKOS_INLINE_FUNCTION static Real IonCharge(const Real *y) {
+  KOKKOS_INLINE_FUNCTION static Real IonCharge(const Real *y, const Cell &cl,
+                                               const Substep &sub) {
+    using L = LadderAt<I>;
     Real q_sum = 0.0;
-    for (int q = 1; q <= LadderAt<I>::NROW; ++q) q_sum += q*y[IonRow<I>(q)];
+    for (int q = 1; q <= L::NROW; ++q) q_sum += q*y[IonRow<I>(q)];
+    if constexpr (L::HIGH) {
+      q_sum += cl.ions[I].At(Base::RateSlot(sub), ions::HighChargeColumn(L::NROW))*
+               y[IonRow<I>(L::NROW)];
+    }
     return q_sum;
   }
 
@@ -436,7 +443,7 @@ struct IonNetwork {
                                                         const Cell &cl,
                                                         std::index_sequence<Is...>) {
     Real dq = 0.0;
-    ((dq += IonCharge<Is>(y_n) -
+    ((dq += IonCharge<Is>(y_n, cl, sub) -
             Base::template CoreElectronsOf<LadderAt<Is>::ATOMIC_NUMBER>(y, sub,
                                                                         cl.base)), ...);
     return dq;
@@ -494,11 +501,11 @@ struct IonNetwork {
       xn[0] = Kokkos::fmax(x_el - ions_n, 0.0);
       ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);
       if constexpr (STORES_ELECTRONS) {
-        const Real q_old = IonCharge<I>(y);
+        const Real q_old = IonCharge<I>(y, cl, sub);
         for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
         Real dw;
         const Real cold = 1.0 - Base::HotWeight(sub.T, cl.base, &dw);
-        y[IE] += cold*(IonCharge<I>(y) - q_old);
+        y[IE] += cold*(IonCharge<I>(y, cl, sub) - q_old);
       } else {
         for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
       }

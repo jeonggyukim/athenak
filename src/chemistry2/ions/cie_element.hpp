@@ -79,6 +79,18 @@ class CIEElement {
     return (xs < 1.0e-200) ? 1.0 : x[top_charge + 1]/xs;
   }
 
+  //! Mean charge of the stages above top_charge; top_charge + 1 where CIE has none
+  Real HighMeanCharge(const Real T, const int top_charge) const {
+    std::vector<Real> x, lambda;
+    Stages(T, &x, &lambda);
+    Real xs = 0.0, qs = 0.0;
+    for (int q = top_charge + 1; q <= z_; ++q) {
+      xs += x[q];
+      qs += q*x[q];
+    }
+    return (xs < 1.0e-200) ? top_charge + 1 : qs/xs;
+  }
+
  private:
   static void Read(const std::string &fname, std::vector<Real> *log_t,
                    std::vector<std::vector<Real>> *cols) {
