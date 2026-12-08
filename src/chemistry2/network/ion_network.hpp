@@ -301,8 +301,11 @@ struct IonNetwork {
         b, "cie_data_dir", DataPath("inputs/chemistry2/cie/chianti_v11/"));
     ReadLadders(&s, dir, cie_dir, Ladder{});
     if constexpr (SubtractsCIE<Base>::value) {
-      const hot::CIESource src = Base::ReadCIE(pin, b);
-      SubtractCIE(&s, src, cie_dir);
+      const int floored = SubtractCIE(&s, Base::ReadCIE(pin, b), cie_dir);
+      if (floored > 0 && global_variable::my_rank == 0) {
+        std::cout << "### chemistry2 " << NAME << ": " << floored
+                  << " CIE rows floored after removing the ladder elements" << std::endl;
+      }
     }
     return s;
   }
@@ -322,17 +325,14 @@ struct IonNetwork {
   }
 
   //! The ladder ions cool and count electrons at every T, so the core's CIE metal
-  //! columns drop each ladder element's CIE share; the core's tables are rebuilt
-  static void SubtractCIE(Settings *s, const hot::CIESource &orig,
-                          const std::string &cie_dir) {
+  //! columns drop each ladder element's CIE share; the core's tables are rebuilt.
+  //! Returns the number of floored rows
+  static int SubtractCIE(Settings *s, const hot::CIESource &orig,
+                         const std::string &cie_dir) {
     hot::CIESource src = orig;
     const int floored = SubtractCIELadders(*s, cie_dir, orig, &src, Ladder{});
-    if (floored > 0 && global_variable::my_rank == 0) {
-      std::cout << "### chemistry2 " << NAME << ": " << floored
-                << " CIE rows floored at 0 after removing the ladder elements"
-                << std::endl;
-    }
     Base::SetCIE(&s->base, &src);
+    return floored;
   }
 
   struct Cell {
@@ -522,7 +522,8 @@ struct IonNetwork {
       Base::template Update<K>(y, y_n, e, cl.base, sub, h);
       if constexpr (STORES_ELECTRONS && K == IH2) {
         Real dw;
-        y[IE] += LadderWeight(sub.T, cl, &dw)*ElectronCorrection(y, y_n, sub, cl, Ladder{});
+        y[IE] +=
+            LadderWeight(sub.T, cl, &dw)*ElectronCorrection(y, y_n, sub, cl, Ladder{});
       }
     } else {
       constexpr int I = LADDER_OF<K>;

@@ -10,7 +10,9 @@
 //!        CHIANTI v11 CIE at log T 4.75-7, and the sulfur and nitrogen charge against
 //!        the CHIANTI mean charge. Values in parentheses are CHIANTI's. In warm gas
 //!        (1.5e4 K, below temp_hot0) the electrons of NCR,N3,O3,S4 exceed those of
-//!        NCR,O3 by the N and S ion charge.
+//!        NCR,O3 by the N and S ion charge. With the TIGRESS CIE table, NCR,O3 (O's CIE
+//!        share subtracted from the metal columns) cools as plain NCR in CIE above the
+//!        hot window.
 
 #include <cmath>
 #include <cstdio>
@@ -46,7 +48,8 @@ template <class M>
 void Equilibrate(Real *y, const typename M::Cell &c, const Real T) {
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
   for (int step = 0; step < 2000; ++step) {
-    const Real e = chemistry2::Thermo::CvCold(y[M::IH2], X_HE, y[M::IE], GAMMA)*T/U_ENERGY;
+    const Real e =
+        chemistry2::Thermo::CvCold(y[M::IH2], X_HE, y[M::IE], GAMMA)*T/U_ENERGY;
     const typename M::Substep sub = M::Prepare(y, e, c);
     const Real h = Kokkos::fmin(0.1, M::MaxStep(si.dt_sub_frac, y, e, c, sub));
     Real y_n[M::NSPEC];
@@ -57,9 +60,11 @@ void Equilibrate(Real *y, const typename M::Cell &c, const Real T) {
 }
 
 template <class N, std::size_t I>
-void SetTable(typename N::Settings *st, const ci::IonRateData &data, const std::string &dir) {
+void SetTable(typename N::Settings *st, const ci::IonRateData &data,
+              const std::string &dir) {
   using L = typename N::template LadderAt<I>;
-  st->ions[I] = N::template LadderTable<I>(data, st->base.table.grid, dir + "../cie/chianti_v11/");
+  st->ions[I] = N::template LadderTable<I>(data, st->base.table.grid,
+                                           dir + "../cie/chianti_v11/");
   std::vector<std::string> names;
   for (int k = 0; k < L::N_COOL; ++k) {
     names.push_back(std::string(L::FILE_STEM) + "_" + std::to_string(k + 2));
@@ -173,5 +178,49 @@ int main(int argc, char *argv[]) {
               y1[One::IH_PLUS]);
   report.ExpectNear(dxe, q_ns, 1.0e-6, 0.0,
                     "warm gas: extra electrons equal the N and S charge (4e-9 measured)");
+  // CIE cooling: NCR,O3 with the subtraction against plain NCR, both with TIGRESS
+  const chemistry2::hot::CIESource src = chemistry2::hot::ReadCIESource(
+      dir + "../cie/tigress_coolftn_ncr.txt");
+  chemistry2::NCRTabulated::Settings plain = s1.base;
+  plain.nebular = true;
+  chemistry2::NCRTabulated::SetCIE(&plain, &src);
+  One::Settings s2{s1.base, {}, {}};
+  chemistry2::NCRTabulated::SetCIE(&s2.base, &src);
+  SetTable<One, 0>(&s2, data, dir);
+  One::SubtractCIE(&s2, src, dir + "../cie/chianti_v11/");
+  const chemistry2::CellInputs in{1.0e-20, 1.0e-30, 0.0};
+  const chemistry2::NCRTabulated::Cell cp =
+      chemistry2::NCRTabulated::MakeCell(1.0, GAMMA, plain, uf, in);
+  const One::Cell c2 = One::MakeCell(1.0, GAMMA, s2, uf, in);
+  double worst_lam = 0.0;
+  for (const Real lt : {4.75, 5.0, 5.5, 6.0, 7.0}) {
+    const Real T = std::pow(10.0, lt);
+    Real yp[chemistry2::NCRTabulated::NSPEC] = {}, y2[One::NSPEC] = {};
+    yp[One::IH2] = y2[One::IH2] = 1e-10;
+    yp[One::IH_PLUS] = y2[One::IH_PLUS] = 0.5;
+    yp[One::IE] = y2[One::IE] = 0.5;
+    Equilibrate<One>(y2, c2, T);
+    for (int step = 0; step < 2000; ++step) {
+      using P = chemistry2::NCRTabulated;
+      const Real ep = chemistry2::Thermo::CvCold(yp[P::IH2], X_HE, yp[P::IE], GAMMA)*T/
+                      U_ENERGY;
+      const P::Substep sp = P::Prepare(yp, ep, cp);
+      Real yn[P::NSPEC];
+      for (int k = 0; k < P::NSPEC; ++k) yn[k] = yp[k];
+      P::Update<P::IH2>(yp, yn, ep, cp, sp, 0.1);
+    }
+    using P = chemistry2::NCRTabulated;
+    const Real ep =
+        chemistry2::Thermo::CvCold(yp[P::IH2], X_HE, yp[P::IE], GAMMA)*T/U_ENERGY;
+    const Real e2 = chemistry2::Thermo::CvCold(y2[One::IH2], X_HE, y2[One::IE], GAMMA)*T/
+                    U_ENERGY;
+    const Real lam_p = -P::Edot(yp, ep, cp, P::Prepare(yp, ep, cp));
+    const Real lam_2 = -One::Edot(y2, e2, c2, One::Prepare(y2, e2, c2));
+    worst_lam = std::fmax(worst_lam, std::fabs(lam_2/lam_p - 1.0));
+    std::printf("  CIE log T %.2f: NCR,O3 / NCR cooling %.5f, x_e %.5f (%.5f)\n", lt,
+                lam_2/lam_p, y2[One::IE], yp[P::IE]);
+  }
+  report.ExpectNear(worst_lam, 0.0, 0.0, 1.0e-3,
+                    "CIE: NCR,O3 cooling equals NCR above the hot window (5.3e-4)");
   return report.ExitCode();
 }
