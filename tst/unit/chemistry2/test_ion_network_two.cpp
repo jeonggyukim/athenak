@@ -136,9 +136,7 @@ int main(int argc, char *argv[]) {
       Two::Update<I>(y, y_n, e0, c2, sub, h);
       const Real e_before = y[Two::IE], q_before = Two::IonCharge<1>(y, c2, sub);
       Two::Update<J>(y, y_n, e0, c2, sub, h);
-      Real dw;
-      const Real cold = 1.0 - NCRWithSulfur::HotWeight(sub.T, c2.base, &dw);
-      const Real dq = cold*(Two::IonCharge<1>(y, c2, sub) - q_before);
+      const Real dq = Two::IonCharge<1>(y, c2, sub) - q_before;
       worst_charge = std::fmax(worst_charge, std::fabs((y[Two::IE] - e_before) - dq));
       // and a full solve keeps the sulfur ions within the sulfur abundance
       Real e2 = e0;

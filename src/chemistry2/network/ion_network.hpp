@@ -20,6 +20,7 @@
 
 #include <array>
 #include <cstddef>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -28,8 +29,10 @@
 #include <vector>
 
 #include "athena.hpp"
+#include "globals.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
+#include "chemistry2/ions/cie_subtract.hpp"
 #include "chemistry2/ions/ion_cooling.hpp"
 #include "chemistry2/ions/ion_ladder.hpp"
 #include "chemistry2/ions/ion_table.hpp"
@@ -156,6 +159,13 @@ constexpr bool CoreOrderHas(std::integer_sequence<int, C...>, const int k) {
   return ((C == k) || ...);
 }
 }  // namespace ion_detail
+
+//! A core whose CIE metal columns can drop the ladder elements (ReadCIE, SetCIE,
+//! CIEAbundance)
+template <class B, class = void>
+struct SubtractsCIE : std::false_type {};
+template <class B>
+struct SubtractsCIE<B, std::void_t<decltype(&B::SetCIE)>> : std::true_type {};
 
 template <class Core, class... Ladders>
 struct IonNetwork {
@@ -290,7 +300,39 @@ struct IonNetwork {
     const std::string cie_dir = pin->GetOrAddString(
         b, "cie_data_dir", DataPath("inputs/chemistry2/cie/chianti_v11/"));
     ReadLadders(&s, dir, cie_dir, Ladder{});
+    if constexpr (SubtractsCIE<Base>::value) {
+      const hot::CIESource src = Base::ReadCIE(pin, b);
+      SubtractCIE(&s, src, cie_dir);
+    }
     return s;
+  }
+
+  template <std::size_t... Is>
+  static int SubtractCIELadders(const Settings &s, const std::string &cie_dir,
+                                const hot::CIESource &orig, hot::CIESource *src,
+                                std::index_sequence<Is...>) {
+    const ions::CIEElement h(cie_dir, "H", 1);
+    int floored = 0;
+    ((floored += ions::SubtractCIEElement(
+          ions::CIEElement(cie_dir, std::string(LadderAt<Is>::SYMBOL),
+                           LadderAt<Is>::ATOMIC_NUMBER),
+          h, Base::template CIEAbundance<LadderAt<Is>::ATOMIC_NUMBER>(s.base), orig,
+          src)), ...);
+    return floored;
+  }
+
+  //! The ladder ions cool and count electrons at every T, so the core's CIE metal
+  //! columns drop each ladder element's CIE share; the core's tables are rebuilt
+  static void SubtractCIE(Settings *s, const hot::CIESource &orig,
+                          const std::string &cie_dir) {
+    hot::CIESource src = orig;
+    const int floored = SubtractCIELadders(*s, cie_dir, orig, &src, Ladder{});
+    if (floored > 0 && global_variable::my_rank == 0) {
+      std::cout << "### chemistry2 " << NAME << ": " << floored
+                << " CIE rows floored at 0 after removing the ladder elements"
+                << std::endl;
+    }
+    Base::SetCIE(&s->base, &src);
   }
 
   struct Cell {
@@ -443,6 +485,22 @@ struct IonNetwork {
   static constexpr bool CUSTOM_UPDATE =
       LADDER_OF<K> >= 0 || (K < Base::NSPEC && CoreCustom<K>::value);
 
+  //! Weight of the ladder's cooling and electrons and its T derivative: 1 for a core
+  //! whose CIE metal columns drop the ladder elements (SetCIE); otherwise 1 - w, the
+  //! core's CIE terms holding w of the ladder elements above temp_hot0
+  KOKKOS_INLINE_FUNCTION static Real LadderWeight(const Real T, const Cell &c,
+                                                  Real *dlw_dT) {
+    if constexpr (SubtractsCIE<Base>::value) {
+      *dlw_dT = 0.0;
+      return 1.0;
+    } else {
+      Real dw;
+      const Real w = Base::HotWeight(T, c.base, &dw);
+      *dlw_dT = -dw;
+      return 1.0 - w;
+    }
+  }
+
   //! The stored ions replace the core's own electrons of each element
   template <std::size_t... Is>
   KOKKOS_INLINE_FUNCTION static Real ElectronCorrection(const Real *y, const Real *y_n,
@@ -463,10 +521,8 @@ struct IonNetwork {
     if constexpr (LADDER_OF<K> < 0) {
       Base::template Update<K>(y, y_n, e, cl.base, sub, h);
       if constexpr (STORES_ELECTRONS && K == IH2) {
-        // above temp_hot0 the core's CIE electrons hold w of the ladder elements
         Real dw;
-        const Real cold = 1.0 - Base::HotWeight(sub.T, cl.base, &dw);
-        y[IE] += cold*ElectronCorrection(y, y_n, sub, cl, Ladder{});
+        y[IE] += LadderWeight(sub.T, cl, &dw)*ElectronCorrection(y, y_n, sub, cl, Ladder{});
       }
     } else {
       constexpr int I = LADDER_OF<K>;
@@ -511,8 +567,7 @@ struct IonNetwork {
         const Real q_old = IonCharge<I>(y, cl, sub);
         for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
         Real dw;
-        const Real cold = 1.0 - Base::HotWeight(sub.T, cl.base, &dw);
-        y[IE] += cold*(IonCharge<I>(y, cl, sub) - q_old);
+        y[IE] += LadderWeight(sub.T, cl, &dw)*(IonCharge<I>(y, cl, sub) - q_old);
       } else {
         for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
       }
@@ -535,11 +590,10 @@ struct IonNetwork {
       Real dT_de;
       T = Base::TemperatureWithDerivative(y, e, c.base, sub, &dT_de);
     }
-    // above temp_hot0 the core's CIE cooling holds w of the ladder elements
     Real dcool_dT, dw;
-    const Real cold = 1.0 - Base::HotWeight(T, c.base, &dw);
     const Real fac = Base::EnergyFactor(c.base);
-    return Base::Edot(y, e, c.base, sub) - fac*cold*IonCooling(y, T, c, sub, &dcool_dT);
+    return Base::Edot(y, e, c.base, sub) -
+           fac*LadderWeight(T, c, &dw)*IonCooling(y, T, c, sub, &dcool_dT);
   }
 
   KOKKOS_INLINE_FUNCTION static Real EdotWithDerivative(const Real *y, const Real e,
@@ -551,10 +605,10 @@ struct IonNetwork {
     const Real T = Base::TemperatureWithDerivative(y, e, c.base, sub, &dT_de);
     Real dcool_dT, dw;
     const Real cool = IonCooling(y, T, c, sub, &dcool_dT);
-    const Real cold = 1.0 - Base::HotWeight(T, c.base, &dw);
+    const Real lw = LadderWeight(T, c, &dw);
     const Real fac = Base::EnergyFactor(c.base);
-    *dedot_de -= fac*(cold*dcool_dT - dw*cool)*dT_de;
-    return edot - fac*cold*cool;
+    *dedot_de -= fac*(lw*dcool_dT + dw*cool)*dT_de;
+    return edot - fac*lw*cool;
   }
 
   KOKKOS_INLINE_FUNCTION static void Closures(Real *, const Real *, const Cell &) {}
