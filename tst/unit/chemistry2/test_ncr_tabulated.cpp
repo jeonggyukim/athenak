@@ -43,11 +43,9 @@ double Pct(std::vector<double> v, double p) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  Tab::Settings st{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20, true,
-                   false, 10.0, 0.0};
+  Tab::Settings st{};
   st.table = chemistry2::ncr::BuildNCRTable();
-  Ana::Settings sa{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
-                   true, false, 10.0, 0.0};
+  Ana::Settings sa{};
   std::mt19937_64 rng(53);
   std::uniform_real_distribution<double> u(0.0, 1.0);
   std::vector<double> drate, dheat, dcool, dderiv;

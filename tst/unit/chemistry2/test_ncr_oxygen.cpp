@@ -37,9 +37,7 @@ int main(int argc, char *argv[]) {
   unit::Report report;
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
-  Net::Settings st{{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20, true,
-                    false, 10.0, 0.0}, chemistry2::RowTable(),
-                   chemistry2::ions::IonCoolingTable()};
+  Net::Settings st{};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);  // as Net::ReadSettings
   st.ions[0] = Net::StagesTable<0>(chemistry2::ions::IonRateData(dir), st.base.table.grid,

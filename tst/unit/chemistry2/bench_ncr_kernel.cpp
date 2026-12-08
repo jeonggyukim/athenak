@@ -27,8 +27,6 @@ namespace {
 
 using test_abund::X_C;
 using test_abund::X_HE;
-using test_abund::X_O;
-using test_abund::X_SI;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
 
@@ -54,12 +52,9 @@ int main(int argc, char *argv[]) {
     }
     Kokkos::deep_copy(state, h);
   }
-  const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  G::Settings sg{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9, 3.0e20,
-                 true, false};
+  G::Settings sg{};
   sg.table = chemistry2::gow17::BuildGOW17Table(false);
-  N::Settings sn{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
-                 true, false, 10.0, 0.0};
+  N::Settings sn{};
   sn.table = chemistry2::ncr::BuildNCRTable();
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
   const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(

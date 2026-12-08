@@ -38,11 +38,9 @@ int main(int argc, char *argv[]) {
   root = root.substr(0, root.find_last_of('/')) + "/../../../";
   const hot::CIESource src =
       hot::ReadCIESource(root + "inputs/chemistry2/cie/tigress_coolftn_ncr.txt");
-  const Real inf = Kokkos::Experimental::infinity_v<Real>;
   const Real t0 = 2.0e4, t1 = 3.5e4;
 
-  Net::Settings off{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
-                    3.0e20, true, false};
+  Net::Settings off{};
   off.he_coll_ion = false;
   off.table = g17::BuildGOW17Table(false, g17::ROWS_PER_OCTAVE, nullptr, &src);
   Net::Settings on = off;
@@ -164,8 +162,7 @@ int main(int argc, char *argv[]) {
     Net::Settings h_off = off, h_on = off;
     h_on.hii_cooling = true;
     using Ana = chemistry2::GOW17Analytic;
-    Ana::Settings a_off{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
-                        3.0e20, true, false};
+    Ana::Settings a_off{};
     a_off.he_coll_ion = false;
     Ana::Settings a_on = a_off;
     a_on.hii_cooling = true;

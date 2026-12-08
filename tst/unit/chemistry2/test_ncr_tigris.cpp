@@ -45,8 +45,7 @@ int main(int argc, char *argv[]) {
   path = path.substr(0, path.find_last_of('/')) + "/data/tigris_ncr_states.txt";
   std::ifstream in(path);
   report.Expect(in.good(), "read " + path);
-  const Net::Settings st{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
-                         true, false, 10.0, 0.0};
+  const Net::Settings st{};
   const char *names[7] = {"C_H2", "D_H2", "C_H+", "D_H+", "x_e", "x_C+", "x_CO"};
   double worst[7] = {};
   double hc_err[2][3] = {};  // heating, cooling: count over 10%, median, max

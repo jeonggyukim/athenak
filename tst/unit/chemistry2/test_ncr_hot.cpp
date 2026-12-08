@@ -96,8 +96,8 @@ int main(int argc, char *argv[]) {
 
   // the blend, term by term, in one state at a source temperature inside the window
   // (row 20: log T 4.40) and one above it (row 40: log T 4.80)
-  Net::Settings base{1.0, 1.0, X_HE, 3.0e-17, true, true, t1, 5.7e-11, 3.086e20, true,
-                     false, 10.0, 0.0};
+  Net::Settings base{};
+  base.temp_hot1 = t1;
   base.table = chemistry2::ncr::BuildNCRTable();
   base.temp_hot0 = t0;
   Net::Settings no_cie = base;           // blend, no CIE terms

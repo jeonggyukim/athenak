@@ -56,9 +56,7 @@ int main(int argc, char *argv[]) {
 
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
-  const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  Tab::Settings base{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
-                     3.0e20, true, false};
+  Tab::Settings base{};
   base.table = chemistry2::gow17::BuildGOW17Table(false);
   G::Settings st{base, {}, {}};
   const std::string cie_dir = dir + "../cie/chianti_v11/";

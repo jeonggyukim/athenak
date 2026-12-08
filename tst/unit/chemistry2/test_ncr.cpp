@@ -27,8 +27,7 @@ constexpr int NSPEC = Net::NSPEC;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
 Net::Settings Defaults() {
-  return Net::Settings{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
-                       true, false, 10.0, 0.0};
+  return Net::Settings{};
 }
 
 Net::Cell MakeCell(Real n_h, Real chi, Real xi) {

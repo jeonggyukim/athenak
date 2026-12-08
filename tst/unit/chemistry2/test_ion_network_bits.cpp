@@ -39,9 +39,7 @@ bool Same(const Real a, const Real b) { return std::memcmp(&a, &b, sizeof(Real))
 
 template <class Net>
 typename Net::Settings MakeSettings(const std::string &dir) {
-  typename Net::Settings st{{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11,
-                             3.086e20, true, false, 10.0, 0.0}, chemistry2::RowTable(),
-                            chemistry2::ions::IonCoolingTable()};
+  typename Net::Settings st{};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);
   const chemistry2::ions::IonRateData data(dir);

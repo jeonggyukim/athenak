@@ -70,16 +70,18 @@ struct NCRNetwork {
   static constexpr bool MAX_STEP = true;
 
   struct Settings {
-    Real zd, zg, x_he;
-    Real kgr_h2;                 // H2 formation on grains at Z_d = 1 [cm^3 s^-1]
-    bool kgr_h2_t;               // Hollenbach & McKee (1979) temperature factor
-    bool cr_phot_c;              // C ionization by CR-induced H2 emission
-    Real temp_hot1;              // no H2 above [K]
-    Real xi_diss_h2_isrf;        // H2 dissociation in the unattenuated ISRF [s^-1]
-    Real leff_co_max;            // [cm]
-    bool h2_rovib_cooling;
-    bool dust_cooling;
-    Real temp_dust, alpha_gd;
+    // defaults match the <chemistry2> keys read by ReadValues
+    Real zd = 1.0, zg = 1.0;
+    Real x_he = ELEMENT_DATA[ELEM_HE].x_cold;
+    Real kgr_h2 = 3.0e-17;       // H2 formation on grains at Z_d = 1 [cm^3 s^-1]
+    bool kgr_h2_t = true;        // Hollenbach & McKee (1979) temperature factor
+    bool cr_phot_c = true;       // C ionization by CR-induced H2 emission
+    Real temp_hot1 = ncr::TEMP_HOT1;   // no H2 above [K]
+    Real xi_diss_h2_isrf = 5.7e-11;    // H2 dissociation in the unattenuated ISRF [s^-1]
+    Real leff_co_max = 3.086e20;       // [cm]
+    bool h2_rovib_cooling = true;
+    bool dust_cooling = false;
+    Real temp_dust = 10.0, alpha_gd = 0.0;
     RowTable table;              // NCR rate table (TABLE only)
     bool case_a = false;         // H+ recombination: case A instead of B (as Cloudy CIE)
     bool nebular = true;         // nebular line fit; off when tracked O ions cool by line
@@ -155,22 +157,25 @@ struct NCRNetwork {
     return XCold(ElementOfZ(Z));
   }
 
-  // the plain values of Settings, in member order
+  // the plain values of Settings
   static Settings ReadValues(ParameterInput *pin, const std::string &b) {
-    return Settings{pin->GetOrAddReal(b, "NCR_Z_d", 1.0),
-                    pin->GetOrAddReal(b, "NCR_Z_g", 1.0),
-                    pin->GetOrAddReal(b, "NCR_xHe", ELEMENT_DATA[ELEM_HE].x_cold),
-                    pin->GetOrAddReal(b, "NCR_kgr_H2", 3.0e-17),
-                    pin->GetOrAddBoolean(b, "NCR_kgr_H2_flag", true),
-                    pin->GetOrAddBoolean(b, "NCR_CRPhotC_flag", true),
-                    pin->GetOrAddReal(b, "NCR_temp_hot1", ncr::TEMP_HOT1),
-                    pin->GetOrAddReal(b, "NCR_xi_diss_h2_isrf", 5.7e-11),
-                    pin->GetOrAddReal(b, "NCR_Leff_CO_max", 3.086e20),
-                    pin->GetOrAddBoolean(b, "NCR_H2_rovib_cooling", true),
-                    pin->GetOrAddBoolean(b, "NCR_dust_cooling", false),
-                    pin->GetOrAddReal(b, "NCR_dust_temperature", 10.0),
-                    pin->GetOrAddReal(b, "NCR_alpha_gd", 0.0), RowTable(),
-                    pin->GetOrAddBoolean(b, "NCR_case_A", false)};
+    Settings s;
+    s.zd = pin->GetOrAddReal(b, "NCR_Z_d", s.zd);
+    s.zg = pin->GetOrAddReal(b, "NCR_Z_g", s.zg);
+    s.x_he = pin->GetOrAddReal(b, "NCR_xHe", s.x_he);
+    s.kgr_h2 = pin->GetOrAddReal(b, "NCR_kgr_H2", s.kgr_h2);
+    s.kgr_h2_t = pin->GetOrAddBoolean(b, "NCR_kgr_H2_flag", s.kgr_h2_t);
+    s.cr_phot_c = pin->GetOrAddBoolean(b, "NCR_CRPhotC_flag", s.cr_phot_c);
+    s.temp_hot1 = pin->GetOrAddReal(b, "NCR_temp_hot1", s.temp_hot1);
+    s.xi_diss_h2_isrf = pin->GetOrAddReal(b, "NCR_xi_diss_h2_isrf", s.xi_diss_h2_isrf);
+    s.leff_co_max = pin->GetOrAddReal(b, "NCR_Leff_CO_max", s.leff_co_max);
+    s.h2_rovib_cooling =
+        pin->GetOrAddBoolean(b, "NCR_H2_rovib_cooling", s.h2_rovib_cooling);
+    s.dust_cooling = pin->GetOrAddBoolean(b, "NCR_dust_cooling", s.dust_cooling);
+    s.temp_dust = pin->GetOrAddReal(b, "NCR_dust_temperature", s.temp_dust);
+    s.alpha_gd = pin->GetOrAddReal(b, "NCR_alpha_gd", s.alpha_gd);
+    s.case_a = pin->GetOrAddBoolean(b, "NCR_case_A", s.case_a);
+    return s;
   }
 
   //! Per-cell constants for the whole solve

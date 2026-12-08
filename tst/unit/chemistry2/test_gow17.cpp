@@ -119,9 +119,8 @@ chemistry::GOW17Settings OldSettings() {
 }
 
 New::Settings NewSettings() {
-  const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  New::Settings s{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
-                  3.0e20, h2_rovib_cooling, false};
+  New::Settings s{};
+  s.h2_rovib_cooling = h2_rovib_cooling;
   s.he_coll_ion = false;         // not in src/chemistry
   s.h2_cooling = chemistry2::processes::H2Cooling::GLOVER;  // as src/chemistry
   return s;

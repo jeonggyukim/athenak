@@ -83,12 +83,21 @@ struct GOW17Network {
   using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX>;
 
   struct Settings {
-    Real zd, x_he, x_c, x_o, x_si;
-    Real t_min_rates, t_max_rates, t_max_heating, t_min_cooling, t_max_cooling_nm;
-    Real leff_co_max;     // maximum effective length for CO cooling [cm]
-    bool h2_rovib_cooling;
-    bool kgr_h2_const;
-    RowTable table;       // temperature-only coefficients (TABLE only)
+    // defaults match the <chemistry2> keys read by ReadValues
+    Real zd = 1.0;
+    Real x_he = ELEMENT_DATA[ELEM_HE].x_cold;
+    Real x_c = ELEMENT_DATA[ELEM_C].x_cold;
+    Real x_o = ELEMENT_DATA[ELEM_O].x_cold;
+    Real x_si = ELEMENT_DATA[ELEM_SI].x_cold;
+    Real t_min_rates = 1.0;
+    Real t_max_rates = Kokkos::Experimental::infinity_v<Real>;
+    Real t_max_heating = Kokkos::Experimental::infinity_v<Real>;
+    Real t_min_cooling = 1.0;
+    Real t_max_cooling_nm = 1.0e9;
+    Real leff_co_max = 3.0e20;  // maximum effective length for CO cooling [cm]
+    bool h2_rovib_cooling = true;
+    bool kgr_h2_const = false;
+    RowTable table;             // temperature-only coefficients (TABLE only)
     // gas-dust collisional exchange, at a fixed dust temperature [K]; alpha_gd <= 0
     // selects Hollenbach & McKee (1989)
     bool dust_cooling = false;
@@ -152,25 +161,29 @@ struct GOW17Network {
   }
 
   static Settings ReadValues(ParameterInput *pin, const std::string &b) {
-    const Real inf = Kokkos::Experimental::infinity_v<Real>;
+    Settings s;
     const Real zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
-    return Settings{pin->GetOrAddReal(b, "GOW17_Z_d", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_xHe", ELEMENT_DATA[ELEM_HE].x_cold),
-                    zg*pin->GetOrAddReal(b, "GOW17_xC", ELEMENT_DATA[ELEM_C].x_cold),
-                    zg*pin->GetOrAddReal(b, "GOW17_xO", ELEMENT_DATA[ELEM_O].x_cold),
-                    zg*pin->GetOrAddReal(b, "GOW17_xSi", ELEMENT_DATA[ELEM_SI].x_cold),
-                    pin->GetOrAddReal(b, "GOW17_temperature_min_rates", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_temperature_max_rates", inf),
-                    pin->GetOrAddReal(b, "GOW17_temperature_max_heating", inf),
-                    pin->GetOrAddReal(b, "GOW17_temperature_min_cooling", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_temperature_max_cooling_nm", 1.0e9),
-                    pin->GetOrAddReal(b, "GOW17_Leff_CO_max", 3.0e20),
-                    pin->GetOrAddBoolean(b, "GOW17_H2_rovib_cooling", true),
-                    pin->GetOrAddBoolean(b, "is_kgrH2_const", false),
-                    RowTable(),
-                    pin->GetOrAddBoolean(b, "GOW17_dust_cooling", false),
-                    pin->GetOrAddReal(b, "GOW17_dust_temperature", 10.0),
-                    pin->GetOrAddReal(b, "GOW17_alpha_gd", 0.0)};
+    s.zd = pin->GetOrAddReal(b, "GOW17_Z_d", s.zd);
+    s.x_he = pin->GetOrAddReal(b, "GOW17_xHe", s.x_he);
+    s.x_c = zg*pin->GetOrAddReal(b, "GOW17_xC", s.x_c);
+    s.x_o = zg*pin->GetOrAddReal(b, "GOW17_xO", s.x_o);
+    s.x_si = zg*pin->GetOrAddReal(b, "GOW17_xSi", s.x_si);
+    s.t_min_rates = pin->GetOrAddReal(b, "GOW17_temperature_min_rates", s.t_min_rates);
+    s.t_max_rates = pin->GetOrAddReal(b, "GOW17_temperature_max_rates", s.t_max_rates);
+    s.t_max_heating =
+        pin->GetOrAddReal(b, "GOW17_temperature_max_heating", s.t_max_heating);
+    s.t_min_cooling =
+        pin->GetOrAddReal(b, "GOW17_temperature_min_cooling", s.t_min_cooling);
+    s.t_max_cooling_nm =
+        pin->GetOrAddReal(b, "GOW17_temperature_max_cooling_nm", s.t_max_cooling_nm);
+    s.leff_co_max = pin->GetOrAddReal(b, "GOW17_Leff_CO_max", s.leff_co_max);
+    s.h2_rovib_cooling =
+        pin->GetOrAddBoolean(b, "GOW17_H2_rovib_cooling", s.h2_rovib_cooling);
+    s.kgr_h2_const = pin->GetOrAddBoolean(b, "is_kgrH2_const", s.kgr_h2_const);
+    s.dust_cooling = pin->GetOrAddBoolean(b, "GOW17_dust_cooling", s.dust_cooling);
+    s.temp_dust = pin->GetOrAddReal(b, "GOW17_dust_temperature", s.temp_dust);
+    s.alpha_gd = pin->GetOrAddReal(b, "GOW17_alpha_gd", s.alpha_gd);
+    return s;
   }
 
   //! Constants of one cell over the hydro step
