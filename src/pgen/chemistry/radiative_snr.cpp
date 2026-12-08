@@ -68,7 +68,8 @@ SpeciesInfo GetSpecies(ParameterInput *pin) {
   const std::string solver = pin->GetOrAddString("chemistry2", "ode_solver",
                                                  "semi_implicit");
   SpeciesInfo s;
-  chemistry2::CallWithRow(chemistry2::FindRow(net, solver), [&](auto network_solver) {
+  chemistry2::CallWithNetworkSolver(chemistry2::FindNetworkSolver(net, solver),
+                                    [&](auto network_solver) {
     using N = typename decltype(network_solver)::Network;
     s.nspec = N::NSPEC;
     for (int n = 0; n < N::NSPEC; ++n) {

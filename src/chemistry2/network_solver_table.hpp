@@ -8,8 +8,9 @@
 //! \file network_solver_table.hpp
 //! \brief The table of (chemical network, solver) combinations chemistry2 is built with.
 //!
-//!   The input names are turned into a row index once, by FindRow; CallWithRow calls a
-//!   function with the NetworkSolver of that row, on the host, once per task call. A
+//!   The input names are turned into an index once, by FindNetworkSolver;
+//!   CallWithNetworkSolver calls a function with the NetworkSolver of that index, on the
+//!   host, once per task call. A
 //!   combination not listed in NetworkSolverTable is not compiled.
 
 #include <string>
@@ -26,7 +27,7 @@
 
 namespace chemistry2 {
 
-//! One row of the table: a chemical network and the solver that integrates it
+//! One entry of the table: a chemical network and the solver that integrates it
 template <class ChemicalNetwork, template <class> class SolverFor>
 struct NetworkSolver {
   using Network = ChemicalNetwork;
@@ -42,61 +43,65 @@ using NetworkSolverTable =
                NetworkSolver<NCRAnalytic, SemiImplicit>,
                NetworkSolver<NCROxygen<2>, SemiImplicit>>;
 
-constexpr int NUM_ROWS = static_cast<int>(std::tuple_size_v<NetworkSolverTable>);
+constexpr int NUM_NETWORK_SOLVERS =
+    static_cast<int>(std::tuple_size_v<NetworkSolverTable>);
 
 namespace table_detail {
 template <std::size_t I>
-using Row = std::tuple_element_t<I, NetworkSolverTable>;
+using Entry = std::tuple_element_t<I, NetworkSolverTable>;
 
 template <std::size_t... I>
-int FindRow(std::string_view net, std::string_view solver, std::index_sequence<I...>) {
+int FindNetworkSolver(std::string_view net, std::string_view solver,
+                      std::index_sequence<I...>) {
   int found = -1;
-  ((found = (found < 0 && Row<I>::Network::NAME == net && Row<I>::Solver::NAME == solver)
-                ? static_cast<int>(I) : found), ...);
+  ((found = (found < 0 && Entry<I>::Network::NAME == net &&
+             Entry<I>::Solver::NAME == solver) ? static_cast<int>(I) : found), ...);
   return found;
 }
 
 template <std::size_t... I>
 std::string List(std::index_sequence<I...>) {
   std::string s;
-  ((s += (I == 0 ? "" : ", ") + std::string(Row<I>::Network::NAME) + " + " +
-         std::string(Row<I>::Solver::NAME)), ...);
+  ((s += (I == 0 ? "" : ", ") + std::string(Entry<I>::Network::NAME) + " + " +
+         std::string(Entry<I>::Solver::NAME)), ...);
   return s;
 }
 
 template <std::size_t... I>
 int SpeciesCount(std::string_view net, std::index_sequence<I...>) {
   int n = -1;
-  ((n = (n < 0 && Row<I>::Network::NAME == net) ? Row<I>::Network::NSPEC : n), ...);
+  ((n = (n < 0 && Entry<I>::Network::NAME == net) ? Entry<I>::Network::NSPEC : n),
+   ...);
   return n;
 }
 
 template <class F, std::size_t... I>
-bool CallWithRow(int idx, F &&f, std::index_sequence<I...>) {
-  return ((idx == static_cast<int>(I) ? (f(Row<I>{}), true) : false) || ...);
+bool CallWithNetworkSolver(int idx, F &&f, std::index_sequence<I...>) {
+  return ((idx == static_cast<int>(I) ? (f(Entry<I>{}), true) : false) || ...);
 }
 }  // namespace table_detail
 
-//! Row of (chemical network, solver) in NetworkSolverTable, or -1
-inline int FindRow(std::string_view net, std::string_view solver) {
-  return table_detail::FindRow(net, solver, std::make_index_sequence<NUM_ROWS>{});
+//! Index of (chemical network, solver) in NetworkSolverTable, or -1
+inline int FindNetworkSolver(std::string_view net, std::string_view solver) {
+  return table_detail::FindNetworkSolver(
+      net, solver, std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
 }
 
 //! Number of stored species of the chemical network called net, or -1 if none is listed
 inline int SpeciesCount(std::string_view net) {
-  return table_detail::SpeciesCount(net, std::make_index_sequence<NUM_ROWS>{});
+  return table_detail::SpeciesCount(net, std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
 }
 
-//! The listed rows, "network + solver, ..."
+//! The listed entries, "network + solver, ..."
 inline std::string List() {
-  return table_detail::List(std::make_index_sequence<NUM_ROWS>{});
+  return table_detail::List(std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
 }
 
-//! Call f(NetworkSolver{}) for row idx; false if there is none
+//! Call f(NetworkSolver{}) for index idx; false if there is none
 template <class F>
-bool CallWithRow(int idx, F &&f) {
-  return table_detail::CallWithRow(idx, std::forward<F>(f),
-                                   std::make_index_sequence<NUM_ROWS>{});
+bool CallWithNetworkSolver(int idx, F &&f) {
+  return table_detail::CallWithNetworkSolver(idx, std::forward<F>(f),
+                                   std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
 }
 
 }  // namespace chemistry2
