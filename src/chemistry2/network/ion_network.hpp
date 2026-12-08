@@ -34,6 +34,7 @@
 #include "globals.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
+#include "chemistry2/ions/cie_generator.hpp"
 #include "chemistry2/ions/cie_subtract.hpp"
 #include "chemistry2/ions/ion_cooling.hpp"
 #include "chemistry2/ions/ion_stages.hpp"
@@ -170,6 +171,13 @@ struct SubtractsCIE : std::false_type {};
 template <class B>
 struct SubtractsCIE<B, std::void_t<decltype(&B::SetCIE)>> : std::true_type {};
 
+//! A core that rebuilds its CIE terms from the CIE generator without the tracked
+//! elements (SetCIEMask)
+template <class B, class = void>
+struct MasksCIE : std::false_type {};
+template <class B>
+struct MasksCIE<B, std::void_t<decltype(&B::SetCIEMask)>> : std::true_type {};
+
 template <class Core, class... Stages>
 struct IonNetwork {
   static constexpr int NL = sizeof...(Stages);
@@ -304,7 +312,9 @@ struct IonNetwork {
     const std::string cie_dir = pin->GetOrAddString(
         b, "cie_data_dir", DataPath("inputs/chemistry2/cie/chianti_v11/"));
     ReadAllStages(&s, dir, cie_dir, StageIndices{});
-    if constexpr (SubtractsCIE<Base>::value) {
+    if constexpr (MasksCIE<Base>::value) {
+      Base::SetCIEMask(&s.base, pin, b, TRACKED_CIE_MASK);
+    } else if constexpr (SubtractsCIE<Base>::value) {
       const int floored = SubtractCIE(&s, Base::ReadCIE(pin, b), cie_dir);
       if (floored > 0 && global_variable::my_rank == 0) {
         std::cout << "### chemistry2 " << NAME << ": " << floored
@@ -428,6 +438,27 @@ struct IonNetwork {
     return B::Energy(y, T, c.base);
   }
 
+  //! Bits (ions::CIE_PIECES) of the tracked elements
+  static constexpr unsigned TRACKED_CIE_MASK =
+      (0u | ... | ions::CIEBit(ions::CIEPieceOf(Stages::ATOMIC_NUMBER)));
+
+  //! Charge per H of the stored ion rows of the tracked metals (Z > 2), at their row
+  //! charges
+  template <std::size_t... Is>
+  KOKKOS_INLINE_FUNCTION static Real TrackedMetalCharge(const Real *y,
+                                                        std::index_sequence<Is...>) {
+    Real q_sum = 0.0;
+    ([&] {
+      if constexpr (StagesAt<Is>::ATOMIC_NUMBER > 2) {
+        for (int q = 1; q <= StagesAt<Is>::NROW; ++q) q_sum += q*y[IonRow<Is>(q)];
+      }
+    }(), ...);
+    return q_sum;
+  }
+  KOKKOS_INLINE_FUNCTION static Real TrackedMetalCharge(const Real *y) {
+    return TrackedMetalCharge(y, StageIndices{});
+  }
+
   //! Ions of tracked element I per H
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static Real StagedIons(const Real *y) {
@@ -491,11 +522,11 @@ struct IonNetwork {
       STAGES_OF<K> >= 0 || (K < Base::NSPEC && CoreCustom<K>::value);
 
   //! Weight of the tracked ions' cooling and electrons and its T derivative: 1 for a
-  //! core whose CIE metal columns drop the tracked elements (SetCIE); otherwise 1 - w,
-  //! the core's CIE terms holding w of the tracked elements above temp_hot0
+  //! core whose CIE columns drop the tracked elements (SetCIE, SetCIEMask); otherwise
+  //! 1 - w, the core's CIE terms holding w of the tracked elements above temp_hot0
   KOKKOS_INLINE_FUNCTION static Real StagesWeight(const Real T, const Cell &c,
                                                   Real *dlw_dT) {
-    if constexpr (SubtractsCIE<Base>::value) {
+    if constexpr (SubtractsCIE<Base>::value || MasksCIE<Base>::value) {
       *dlw_dT = 0.0;
       return 1.0;
     } else {

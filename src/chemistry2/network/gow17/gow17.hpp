@@ -18,11 +18,13 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "athena.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
+#include "chemistry2/ions/cie_generator.hpp"
 #include "chemistry2/ions/stage_chain.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/ions/rates/ion_threshold.hpp"
@@ -45,6 +47,14 @@
 #include "units/units.hpp"
 
 namespace chemistry2 {
+
+//! A species list with tracked ion stages (IonNetwork), whose metal charge leaves the
+//! core's hot-gas top-up
+template <class Full, class = void>
+struct HasTrackedCharge : std::false_type {};
+template <class Full>
+struct HasTrackedCharge<Full, std::void_t<decltype(Full::TrackedMetalCharge(
+                                  std::declval<const Real *>()))>> : std::true_type {};
 
 //! TABLE: temperature-only coefficients from the rate table (<chemistry2>/tabulated =
 //! true, the default), or from the analytic fits (tabulated = false, for comparisons
@@ -157,6 +167,24 @@ struct GOW17Network {
       if (s.hot) s.cie = hot::MakeCIETable(src);
     }
     return s;
+  }
+
+  //! Rebuild the CIE terms from the CIE generator with the elements set in mask (bits
+  //! of ions::CIE_PIECES) left out, for tracked ion stages that carry those elements
+  static void SetCIEMask(Settings *s, ParameterInput *pin, const std::string &b,
+                         const unsigned mask) {
+    if (!s->hot) return;
+    const ions::CIEGenerator gen(
+        pin->GetOrAddString(b, "cie_data_dir",
+                            DataPath("inputs/chemistry2/cie/chianti_v11/")),
+        s->x_he);
+    const hot::CIESource src = gen.Source(mask);
+    if constexpr (TABLE) {
+      s->table = gow17::BuildGOW17Table(s->kgr_h2_const, gow17::ROWS_PER_OCTAVE,
+                                        &s->ci_he, &src);
+    } else {
+      s->cie = hot::MakeCIETable(src);
+    }
   }
 
   static Settings ReadValues(ParameterInput *pin, const std::string &b) {
@@ -354,13 +382,18 @@ struct GOW17Network {
   }
 
   //! Above temp_hot0 the electrons gain w times the CIE helium and metal electrons
-  //! beyond those of the tracked ions (Tigris); T and x_e found together by three
-  //! fixed-point passes
+  //! beyond those of the core's ions (Tigris); T and x_e found together by three
+  //! fixed-point passes. Elements with tracked ion stages (Full::TrackedMetalCharge)
+  //! are out of the CIE columns, so their charge is not set against them
+  template <class Full = GOW17Network>
   KOKKOS_INLINE_FUNCTION static void HotElectrons(const Real *y, const Real e,
                                                   const Cell &c, Ghosts *g) {
     const Real x_e0 = g->e;
     const Real x_he_ions = y[IHE_PLUS];
-    const Real x_metal_ions = x_e0 - y[IH_PLUS] - y[IH2_PLUS] - y[IH3_PLUS] - x_he_ions;
+    Real x_metal_ions = x_e0 - y[IH_PLUS] - y[IH2_PLUS] - y[IH3_PLUS] - x_he_ions;
+    if constexpr (HasTrackedCharge<Full>::value) {
+      x_metal_ions -= Full::TrackedMetalCharge(y);
+    }
     for (int it = 0; it < 3; ++it) {
       const Real T = RawTemperature(y, e, g->e, c);
       if (T <= c.s.temp_hot0) {
@@ -385,7 +418,7 @@ struct GOW17Network {
                                                 const Cell &c) {
     Substep sub;
     sub.g = MakeGhosts<Full>(y, c.s);
-    if (c.s.hot) HotElectrons(y, e, c, &sub.g);
+    if (c.s.hot) HotElectrons<Full>(y, e, c, &sub.g);
     Real T = RawTemperature(y, e, sub.g.e, c);
     Real T_coll = T;
     if (T < c.s.t_min_rates) {
