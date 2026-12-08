@@ -255,6 +255,16 @@ struct GOW17Network {
   //! Bracket of this substep's T in the rate table
   KOKKOS_INLINE_FUNCTION static Slot RateSlot(const Substep &sub) { return sub.slot; }
 
+  //! Hot-gas weight w(T) and dw/dT [K^-1]; 0 with the hot branch off or below temp_hot0
+  KOKKOS_INLINE_FUNCTION static Real HotWeight(const Real T, const Cell &c, Real *dw_dT) {
+    *dw_dT = 0.0;
+    if (!c.s.hot) return 0.0;
+    const dual::Dual w =
+        hot::Weight<dual::Dual>(dual::Dual(T, 1.0), c.s.temp_hot0, c.s.temp_hot1);
+    *dw_dT = w.d;
+    return w.v;
+  }
+
   //! Ion-ladder hooks. GOW17 stores O+, which an oxygen ladder takes over; the ghost
   //! neutral O and the electrons follow from the full species list in MakeGhosts<Full>
   template <int Z>

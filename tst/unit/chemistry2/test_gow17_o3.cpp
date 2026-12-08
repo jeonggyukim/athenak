@@ -75,6 +75,30 @@ int main(int argc, char *argv[]) {
   Kokkos::deep_copy(sz.cool[0].data, -1000.0);
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
 
+  // hot-gas weight hook: 0 at temp_hot0, 1 at temp_hot1, derivative against a difference
+  {
+    Tab::Settings hs = base;
+    hs.hot = true;
+    const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
+        MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
+    const Tab::Cell hc = Tab::MakeCell(1.0, GAMMA, hs, uf, {1.0, 2.0e-16, 0.0});
+    Real d0, d1, dm, dp, dmid;
+    const Real w0 = Tab::HotWeight(hs.temp_hot0, hc, &d0);
+    const Real w1 = Tab::HotWeight(hs.temp_hot1, hc, &d1);
+    const Real tm = 2.6e4, dt = 1.0;
+    const Real wmid = Tab::HotWeight(tm, hc, &dmid);
+    const Real fd = (Tab::HotWeight(tm + dt, hc, &dp) - Tab::HotWeight(tm - dt, hc, &dm))/
+                    (2.0*dt);
+    Real doff;
+    const Real woff = Tab::HotWeight(tm, G::MakeCell(1.0, GAMMA, st, uf,
+                                                     {1.0, 2.0e-16, 0.0}).base, &doff);
+    std::printf("  HotWeight: w(T0) %.1e, w(T1) %.3f, w(2.6e4 K) %.4f, dw/dT rel. error "
+                "%.1e\n", w0, w1, wmid, std::fabs(dmid/fd - 1.0));
+    report.Expect(w0 == 0.0 && d0 == 0.0 && w1 == 1.0 && woff == 0.0 && doff == 0.0,
+                  "HotWeight: 0 at temp_hot0 and with hot off, 1 at temp_hot1");
+    report.ExpectNear(dmid, fd, 1.0e-6, 0.0, "HotWeight: dw/dT matches a difference");
+  }
+
   int n_bad = 0, n_states = 0;
   double worst_budget = 1.0, worst_plain = 0.0;
   for (int i = 0; i < 200; ++i) {

@@ -326,6 +326,14 @@ struct NCRNetwork {
 
   // Hooks for an ion ladder of element Z attached to NCR (oxygen only)
 
+  //! Hot-gas weight w(T) and dw/dT [K^-1]; exactly 0 below temp_hot0
+  KOKKOS_INLINE_FUNCTION static Real HotWeight(const Real T, const Cell &c, Real *dw_dT) {
+    const dual::Dual w =
+        hot::Weight<dual::Dual>(dual::Dual(T, 1.0), c.s.temp_hot0, c.s.temp_hot1);
+    *dw_dT = w.d;
+    return w.v;
+  }
+
   //! Gas-phase abundance of element Z per H
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real ElementAbundance(const Cell &c) {
