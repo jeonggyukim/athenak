@@ -7,8 +7,8 @@
 //! \brief IonNetwork<NCRTabulated, Ladder<8, 3>> ("NCR,O3") gives the same bits as the
 //!        frozen one-ladder IonNetwork1a: Prepare, Temperature, MaxStep, Edot,
 //!        EdotWithDerivative and a full semi-implicit solve, on random states from
-//!        cold gas through the hot window, including an oxygen budget below the stored
-//!        ions and the 1 K floor.
+//!        cold gas to 1.8e4 K (below temp_hot0), including an oxygen budget below the
+//!        stored ions and the 1 K floor.
 
 #include <cmath>
 #include <cstdio>
@@ -74,7 +74,8 @@ int main(int argc, char *argv[]) {
   int n_diff = 0, n_states = 0;
   for (int i = 0; i < 400; ++i) {
     const Real n_h = std::pow(10.0, -2.0 + 5.0*u01(rng));
-    const Real log_t = (i % 20 == 0) ? -1.0 : 1.0 + 7.0*u01(rng);  // some below 1 K
+    // below temp_hot0 (some below 1 K); above it the ladder takes 1 - w by design
+    const Real log_t = (i % 20 == 0) ? -1.0 : 1.0 + 3.25*u01(rng);
     const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
         n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
     const chemistry2::CellInputs in{std::pow(10.0, -3.0 + 4.0*u01(rng)),

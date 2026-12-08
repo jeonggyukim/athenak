@@ -435,7 +435,10 @@ struct IonNetwork {
     if constexpr (LADDER_OF<K> < 0) {
       Base::template Update<K>(y, y_n, e, cl.base, sub, h);
       if constexpr (STORES_ELECTRONS && K == IH2) {
-        y[IE] += ElectronCorrection(y, y_n, sub, cl, Ladder{});
+        // above temp_hot0 the core's CIE electrons hold w of the ladder elements
+        Real dw;
+        const Real cold = 1.0 - Base::HotWeight(sub.T, cl.base, &dw);
+        y[IE] += cold*ElectronCorrection(y, y_n, sub, cl, Ladder{});
       }
     } else {
       constexpr int I = LADDER_OF<K>;
@@ -479,7 +482,9 @@ struct IonNetwork {
       if constexpr (STORES_ELECTRONS) {
         const Real q_old = IonCharge<I>(y);
         for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
-        y[IE] += IonCharge<I>(y) - q_old;
+        Real dw;
+        const Real cold = 1.0 - Base::HotWeight(sub.T, cl.base, &dw);
+        y[IE] += cold*(IonCharge<I>(y) - q_old);
       } else {
         for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
       }
@@ -502,9 +507,11 @@ struct IonNetwork {
       Real dT_de;
       T = Base::TemperatureWithDerivative(y, e, c.base, sub, &dT_de);
     }
-    Real dcool_dT;
+    // above temp_hot0 the core's CIE cooling holds w of the ladder elements
+    Real dcool_dT, dw;
+    const Real cold = 1.0 - Base::HotWeight(T, c.base, &dw);
     const Real fac = Base::EnergyFactor(c.base);
-    return Base::Edot(y, e, c.base, sub) - fac*IonCooling(y, T, c, sub, &dcool_dT);
+    return Base::Edot(y, e, c.base, sub) - fac*cold*IonCooling(y, T, c, sub, &dcool_dT);
   }
 
   KOKKOS_INLINE_FUNCTION static Real EdotWithDerivative(const Real *y, const Real e,
@@ -514,11 +521,12 @@ struct IonNetwork {
     const Real edot = Base::EdotWithDerivative(y, e, c.base, sub, dedot_de);
     Real dT_de;
     const Real T = Base::TemperatureWithDerivative(y, e, c.base, sub, &dT_de);
-    Real dcool_dT;
+    Real dcool_dT, dw;
     const Real cool = IonCooling(y, T, c, sub, &dcool_dT);
+    const Real cold = 1.0 - Base::HotWeight(T, c.base, &dw);
     const Real fac = Base::EnergyFactor(c.base);
-    *dedot_de -= fac*dcool_dT*dT_de;
-    return edot - fac*cool;
+    *dedot_de -= fac*(cold*dcool_dT - dw*cool)*dT_de;
+    return edot - fac*cold*cool;
   }
 
   KOKKOS_INLINE_FUNCTION static void Closures(Real *, const Real *, const Cell &) {}

@@ -97,6 +97,40 @@ int main(int argc, char *argv[]) {
     report.Expect(w0 == 0.0 && d0 == 0.0 && w1 == 1.0 && woff == 0.0 && doff == 0.0,
                   "HotWeight: 0 at temp_hot0 and with hot off, 1 at temp_hot1");
     report.ExpectNear(dmid, fd, 1.0e-6, 0.0, "HotWeight: dw/dT matches a difference");
+
+    // ladder line cooling takes 1 - w: none above temp_hot1, (1 - w) mid-window
+    G::Settings sh = st;
+    sh.base.hot = true;
+    sh.base.table = base.table;
+    const G::Cell gc = G::MakeCell(1.0, GAMMA, sh, uf, {1.0, 2.0e-16, 0.0});
+    Real y[G::NSPEC] = {};
+    y[Tab::IH_PLUS] = 0.9;
+    y[Tab::IHE_PLUS] = 0.5*X_HE;
+    y[Tab::IC_PLUS] = X_C;
+    y[Tab::IO_PLUS] = 0.5*X_O;
+    y[IO2] = 0.4*X_O;
+    y[Tab::ISI_PLUS] = X_SI;
+    double worst_hot = 0.0, worst_mid = 0.0;
+    for (const Real T : {2.6e4, 5.0e4, 1.0e6}) {
+      const Real x_e = chemistry2::Electrons<G>(y);
+      const Real e = chemistry2::Thermo::CvCold(0.0, X_HE, x_e, GAMMA)*T/U_ENERGY;
+      const G::Substep sub = G::Prepare(y, e, gc);
+      Real dT_de, dc, dwt;
+      const Real Ts = Tab::TemperatureWithDerivative(y, e, gc.base, sub, &dT_de);
+      const Real d = G::Edot(y, e, gc, sub) - Tab::Edot(y, e, gc.base, sub);
+      const Real want = -Tab::EnergyFactor(gc.base)*
+                        (1.0 - Tab::HotWeight(Ts, gc.base, &dwt))*
+                        G::IonCooling(y, Ts, gc, sub, &dc);
+      if (T > hs.temp_hot1) worst_hot = std::fmax(worst_hot, std::fabs(d));
+      else
+        worst_mid = std::fabs(d - want)/std::fabs(want);
+    }
+    std::printf("  hot GOW17,O3: Edot minus GOW17 Edot above temp_hot1 %.1e; mid-window "
+                "against -(1 - w) ladder cooling %.1e (relative)\n", worst_hot,
+                worst_mid);
+    report.Expect(worst_hot == 0.0, "above temp_hot1 the ladder adds no line cooling");
+    report.ExpectNear(worst_mid, 0.0, 0.0, 1.0e-12,
+                      "mid-window the ladder adds (1 - w) of its line cooling");
   }
 
   int n_bad = 0, n_states = 0;
