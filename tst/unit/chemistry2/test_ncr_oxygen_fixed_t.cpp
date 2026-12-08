@@ -4,7 +4,7 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file test_ncr_oxygen_fixed_t.cpp
-//! \brief NCR_oxygen (O+, O++) in one zone at fixed T (species updates only, e set to
+//! \brief NCR,O3 (O+, O++) in one zone at fixed T (species updates only, e set to
 //!        T), n_H 1 cm^-3, no radiation, no grains, run to equilibrium: x_H+ and the
 //!        oxygen fractions at log T 4.0-4.3, for comparison with Cloudy 25.00 coronal
 //!        equilibrium (charge transfer on, molecules off; results note
@@ -18,14 +18,15 @@
 
 #include "athena.hpp"
 #include "check.hpp"
-#include "chemistry2/network/ncr/ncr_oxygen.hpp"
+#include "chemistry2/network/ion_network.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
 #include "abundances.hpp"
 
 namespace {
 
 using test_abund::X_HE;
-using Net = chemistry2::NCROxygen<2>;
+using Net =
+    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::Ladder<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
 
@@ -39,7 +40,7 @@ int main(int argc, char *argv[]) {
   Net::Settings st{{1.0e-10, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
                     true, false, 10.0, 0.0}, chemistry2::RowTable(),
                    chemistry2::ions::IonCoolingTable()};
-  st.base.nebular = false;  // as NCROxygen::ReadSettings
+  chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);  // as Net::ReadSettings
   // arguments (for the Cloudy comparison): case_a, voronov (H I collisional ionization)
   bool voronov = false;
   for (int a = 1; a < argc; ++a) {
@@ -80,10 +81,10 @@ int main(int argc, char *argv[]) {
       Net::Update<Net::IO1>(y, y_n, e, c, sub, h);
     }
     const Real x_hi = 1.0 - 2.0*y[Net::IH2] - y[Net::IH_PLUS];
-    const Real x_oi = c.x_o - y[3] - y[4];
+    const Real x_oi = c.x_el - y[3] - y[4];
     std::printf("  log T %.1f: x_H+ %.3e; O I %.3e O II %.3e O III %.3e (per O); H I "
                 "collisional ionization NCR/Voronov %.3f\n", lt, y[Net::IH_PLUS],
-                x_oi/c.x_o, y[3]/c.x_o, y[4]/c.x_o,
+                x_oi/c.x_el, y[3]/c.x_el, y[4]/c.x_el,
                 chemistry2::ncr::CollIonHI(T)/data.ci.Rate(1, 1, T));
     const double lock = (data.ct.CtIon(8, 8, T)/data.ct.CtRec(8, 7, T))*
                         y[Net::IH_PLUS]/x_hi;

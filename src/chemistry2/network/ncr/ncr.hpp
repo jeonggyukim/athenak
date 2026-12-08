@@ -107,8 +107,8 @@ struct NCRNetwork {
       throw std::runtime_error("NCR_coll_ion_HI must be janev or voronov, not " + ci);
     }
     s.coll_ion_hi_voronov = (ci == "voronov");
-    // the data files are read only for the selected version of NCR (NCR_oxygen builds
-    // on the tabulated version)
+    // the data files are read only for the selected version of NCR (NCR with ion
+    // ladders, "NCR,O3", builds on the tabulated version)
     const bool selected = pin->GetOrAddString(b, "network", "").rfind("NCR", 0) == 0 &&
                           pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
     hot::CIESource src;

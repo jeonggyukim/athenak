@@ -20,7 +20,7 @@
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/network/h2.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
-#include "chemistry2/network/ncr/ncr_oxygen.hpp"
+#include "chemistry2/network/ion_network.hpp"
 #include "chemistry2/solvers/kokkos_bdf.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
 #include "chemistry2/util/code_units.hpp"
@@ -49,7 +49,7 @@ struct NetworkSettings {
   GOW17Analytic::Settings gow17_analytic;
   NCRTabulated::Settings ncr_tabulated;
   NCRAnalytic::Settings ncr_analytic;
-  NCROxygen<2>::Settings ncr_oxygen;
+  IonNetwork<NCRTabulated, ions::Ladder<8, 3>>::Settings ncr_o3;
 };
 
 class Chemistry2 {

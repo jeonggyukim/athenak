@@ -68,9 +68,9 @@ const typename Network::Settings &SettingsOf(const NetworkSettings &s) {
   } else if constexpr (std::is_same_v<Network, NCRAnalytic>) {
     return s.ncr_analytic;
   } else {
-    static_assert(std::is_same_v<Network, NCROxygen<2>>,
+    static_assert(std::is_same_v<Network, IonNetwork<NCRTabulated, ions::Ladder<8, 3>>>,
                   "add the network's settings to SettingsOf");
-    return s.ncr_oxygen;
+    return s.ncr_o3;
   }
 }
 

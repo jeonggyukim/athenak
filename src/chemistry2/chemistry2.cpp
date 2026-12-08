@@ -74,7 +74,8 @@ Chemistry2::Chemistry2(MeshBlockPack *ppack, ParameterInput *pin)
                 GOW17Analytic::ReadSettings(pin, "chemistry2"),
                 NCRTabulated::ReadSettings(pin, "chemistry2"),
                 NCRAnalytic::ReadSettings(pin, "chemistry2"),
-                NCROxygen<2>::ReadSettings(pin, "chemistry2")},
+                IonNetwork<NCRTabulated, ions::Ladder<8, 3>>::ReadSettings(
+                    pin, "chemistry2")},
       inputs_(InputSource::Read(pin, "chemistry2")) {
   if (pin->DoesBlockExist("chemistry")) {
     Fatal("<chemistry> and <chemistry2> cannot both be used");
