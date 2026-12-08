@@ -379,8 +379,9 @@ struct GOW17Network {
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {  // r.k2 carries n_H: alpha_B = k2[HP_E]/n_H
-        const Real c_hii = ionized::CoolingHII(g.e, y[IH_PLUS], n_h, T,
-                                                 r.k2[gow17::I2_HP_E]*c.inv_n_h);
+        const Real c_hii = terms::HIICooling::SumAnalytic(
+            terms::IonizedState{n_h, g.e, y[IH_PLUS]}, T,
+            terms::HIIColumnContext{r.k2[gow17::I2_HP_E]*c.inv_n_h}).cooling_h;
         cooling += c_hii;
         cooling_h += c_hii;
       }

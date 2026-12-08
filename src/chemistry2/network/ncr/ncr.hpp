@@ -507,7 +507,9 @@ struct NCRNetwork {
                    .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {
-      other += ionized::CoolingNebular(x_e, y[IH_PLUS], n_h, T, c.s.zg);
+      other += terms::TermList<terms::NebularLines>::SumAnalytic(
+                   terms::NebularState<Real>{T, n_h, x_e, y[IH_PLUS], c.s.zg}, T, 0)
+                   .cooling_other;
     }
     const terms::DustState<Real> ds{T, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
                                     c.s.alpha_gd};
@@ -527,7 +529,9 @@ struct NCRNetwork {
       cooling += terms::H2RovibrationalAt(
           terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
-    cooling += ionized::CoolingHII(x_e, y[IH_PLUS], n_h, T, ncr::AlphaBHII(T));
+    cooling += terms::HIICooling::SumAnalytic(terms::IonizedState{n_h, x_e, y[IH_PLUS]}, T,
+                                              terms::HIIColumnContext{ncr::AlphaBHII(T)})
+                   .cooling_h;
     const terms::CollisionalState<Real> cs{x_hi, x_h2, x_e, 0.0, sub.k_h2_h*n_h,
                                            sub.k_h2_h2*n_h, sub.k_coll_hi*n_h, 0.0, 0.0};
     cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
