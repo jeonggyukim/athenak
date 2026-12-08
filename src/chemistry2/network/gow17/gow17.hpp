@@ -122,8 +122,9 @@ struct GOW17Network {
     s.zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
     s.h2_cooling = terms::ParseH2Cooling(
         pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley"), "GOW17_H2_cooling");
-    // the data files are read only when a GOW17 chemical network is the one selected
-    const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0;
+    // the data files are read only for the selected version of GOW17
+    const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0 &&
+                          pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
     if (s.he_coll_ion && selected) {
       const std::string dir = pin->GetOrAddString(b, "ion_data_dir",
                                                   DataPath("inputs/chemistry2/ions/"));

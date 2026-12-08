@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -65,12 +66,11 @@ Real mu_h = 1.4;
 // look up the species table of the chemical network selected in <chemistry2>
 SpeciesInfo GetSpecies(ParameterInput *pin) {
   const std::string net = pin->GetString("chemistry2", "network");
-  const std::string solver = pin->GetOrAddString("chemistry2", "ode_solver",
-                                                 "semi_implicit");
-  SpeciesInfo s;
+  const std::string solver = pin->GetString("chemistry2", "ode_solver");
   const bool tabulated = pin->GetOrAddBoolean("chemistry2", "tabulated", true);
-  chemistry2::CallWithNetworkSolver(chemistry2::FindNetworkSolver(net, tabulated, solver),
-                                    [&](auto network_solver) {
+  SpeciesInfo s;
+  const int idx = chemistry2::FindNetworkSolver(net, tabulated, solver);
+  chemistry2::CallWithNetworkSolver(idx, [&](auto network_solver) {
     using N = typename decltype(network_solver)::Network;
     s.nspec = N::NSPEC;
     for (int n = 0; n < N::NSPEC; ++n) {
@@ -80,6 +80,12 @@ SpeciesInfo GetSpecies(ParameterInput *pin) {
       if (N::rows[n].name == "e") s.i_e = n;
     }
   });
+  if (idx < 0) {
+    std::cout << "### FATAL ERROR in radiative_snr: <chemistry2> network = " << net
+              << ", tabulated = " << (tabulated ? "true" : "false") << ", ode_solver = "
+              << solver << " is not built" << std::endl;
+    std::exit(EXIT_FAILURE);
+  }
   return s;
 }
 

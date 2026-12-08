@@ -9,9 +9,9 @@
 //!
 //!   Usage: chemistry2_equil_survey -i <athinput> [block/key=value ...]. The
 //!   <chemistry2> block sets the network as in a run (network = NCR, tabulated = true
-//!   or false); <problem> sets the grid. An axis is "min max points" in log10: log_nH, log_Zg,
-//!   log_Zd ("tied": Z_d = Z_g), log_chi, log_xi ("tied": xi = xi_per_chi chi), log_T
-//!   (the fixed T, or the start T of a full solve). mode = full (chemistry and T) or
+//!   or false); <problem> sets the grid. An axis is "min max points" in log10: log_nH,
+//!   log_Zg, log_Zd ("tied": Z_d = Z_g), log_chi, log_xi ("tied": xi = xi_per_chi
+//!   chi), log_T (the fixed T, or the start T of a full solve). mode = full (chemistry and T) or
 //!   fixed_t (chemistry at fixed T). Output: a text table, one row per grid point.
 
 #include <cmath>

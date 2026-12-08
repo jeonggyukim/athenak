@@ -107,8 +107,10 @@ struct NCRNetwork {
       throw std::runtime_error("NCR_coll_ion_HI must be janev or voronov, not " + ci);
     }
     s.coll_ion_hi_voronov = (ci == "voronov");
-    // the data files are read only when an NCR chemical network is the one selected
-    const bool selected = pin->GetOrAddString(b, "network", "").rfind("NCR", 0) == 0;
+    // the data files are read only for the selected version of NCR (NCR_oxygen builds
+    // on the tabulated version)
+    const bool selected = pin->GetOrAddString(b, "network", "").rfind("NCR", 0) == 0 &&
+                          pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
     hot::CIESource src;
     if (selected) {
       src = hot::ReadCIESource(pin->GetOrAddString(
@@ -530,9 +532,10 @@ struct NCRNetwork {
       cooling += terms::H2RovibrationalAt(
           terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
-    cooling += terms::HIICooling::SumAnalytic(terms::IonizedState{n_h, x_e, x_hii}, T,
-                                              terms::HIIColumnContext{ncr::AlphaBHII(T)})
-                   .cooling_h;
+    cooling += terms::HIICooling::SumAnalytic(
+                   terms::IonizedState{n_h, x_e, x_hii}, T,
+                   terms::HIIColumnContext{ncr::AlphaBHII(T)}).cooling_h;
+    // NCR has no He I ionization cooling: x_he and chi_he are 0
     const terms::CollisionalState<Real> cs{x_hi, x_h2, x_e, 0.0, sub.k_h2_h*n_h,
                                            sub.k_h2_h2*n_h, sub.k_coll_hi*n_h, 0.0, 0.0};
     cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
