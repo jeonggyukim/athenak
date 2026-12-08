@@ -219,15 +219,17 @@ struct GOW17Network {
   };
 
   //! Ghosts from element conservation (total minus stored species) and charge
-  //! conservation (electrons)
+  //! conservation (electrons), summed over the species of Full: GOW17's own, or GOW17's
+  //! followed by ion ladders
+  template <class Full = GOW17Network>
   KOKKOS_INLINE_FUNCTION static Ghosts MakeGhosts(const Real *y, const Settings &s) {
     Ghosts g;
-    g.si = ElementBudget<GOW17Network, ELEM_SI>(y, s.x_si);
-    g.c = ElementBudget<GOW17Network, ELEM_C>(y, s.x_c);
-    g.o = ElementBudget<GOW17Network, ELEM_O>(y, s.x_o);
-    g.he = ElementBudget<GOW17Network, ELEM_HE>(y, s.x_he);
-    g.e = Electrons<GOW17Network>(y);
-    g.h = ElementBudget<GOW17Network, ELEM_H>(y, 1.0);
+    g.si = ElementBudget<Full, ELEM_SI>(y, s.x_si);
+    g.c = ElementBudget<Full, ELEM_C>(y, s.x_c);
+    g.o = ElementBudget<Full, ELEM_O>(y, s.x_o);
+    g.he = ElementBudget<Full, ELEM_HE>(y, s.x_he);
+    g.e = Electrons<Full>(y);
+    g.h = ElementBudget<Full, ELEM_H>(y, 1.0);
     return g;
   }
 
@@ -272,11 +274,13 @@ struct GOW17Network {
   }
 
   //! Everything a substep needs at the current state: ghosts (and hot-gas electrons),
-  //! T clamped to the range of the rate fits, and the rate coefficients
+  //! T clamped to the range of the rate fits, and the rate coefficients; Full as in
+  //! MakeGhosts
+  template <class Full = GOW17Network>
   KOKKOS_INLINE_FUNCTION static Substep Prepare(const Real *y, const Real e,
                                                 const Cell &c) {
     Substep sub;
-    sub.g = MakeGhosts(y, c.s);
+    sub.g = MakeGhosts<Full>(y, c.s);
     if (c.s.hot) HotElectrons(y, e, c, &sub.g);
     Real T = RawTemperature(y, e, sub.g.e, c);
     Real T_coll = T;
