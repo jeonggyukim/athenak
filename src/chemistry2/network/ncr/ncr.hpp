@@ -133,8 +133,7 @@ struct NCRNetwork {
 
   //! The TIGRESS CIE table named by <chemistry2>/cie_table
   static hot::CIESource ReadCIE(ParameterInput *pin, const std::string &b) {
-    return hot::ReadCIESource(pin->GetOrAddString(
-        b, "cie_table", DataPath("inputs/chemistry2/cie/tigress_coolftn_ncr.txt")));
+    return hot::ReadCIESource(pin, b);
   }
 
   //! Build the T-dependent data from the CIE table src (none: CIE terms zero). Table
@@ -238,8 +237,8 @@ struct NCRNetwork {
       k.ncr_h2 = t.At(s, ncr::C_NCR_H2);
       k.ncr_hi = t.At(s, ncr::C_NCR_HI);
       k.k1619 = t.At(s, ncr::C_K1619);
-      k.xe_cie = t.At(s, gow17::C_CIE + hot::XE_HE) +
-                 c.s.zg*t.At(s, gow17::C_CIE + hot::XE_METAL);
+      k.xe_cie = hot::Electrons<Real>(t.At(s, gow17::C_CIE + hot::XE_HE),
+                                      t.At(s, gow17::C_CIE + hot::XE_METAL), c.s.zg);
     } else {
       // analytic path: the fits of Tigris ncr_rates.hpp
       k.alpha_b = c.s.case_a ? ncr::AlphaAHII(T) : ncr::AlphaBHII(T);
@@ -265,7 +264,7 @@ struct NCRNetwork {
       if (c.s.cie.n > 0 && T > c.s.temp_hot0) {
         Real v[hot::NCOL];
         c.s.cie.Eval(T, v);
-        k.xe_cie = v[hot::XE_HE] + c.s.zg*v[hot::XE_METAL];
+        k.xe_cie = hot::Electrons<Real>(v[hot::XE_HE], v[hot::XE_METAL], c.s.zg);
       }
     }
     return k;
@@ -353,10 +352,7 @@ struct NCRNetwork {
 
   //! Hot-gas weight w(T) and dw/dT [K^-1]; exactly 0 below temp_hot0
   KOKKOS_INLINE_FUNCTION static Real HotWeight(const Real T, const Cell &c, Real *dw_dT) {
-    const dual::Dual w =
-        hot::Weight<dual::Dual>(dual::Dual(T, 1.0), c.s.temp_hot0, c.s.temp_hot1);
-    *dw_dT = w.d;
-    return w.v;
+    return hot::WeightAndDerivative(T, c.s.temp_hot0, c.s.temp_hot1, dw_dT);
   }
 
   //! Element Z may have tracked ion stages on NCR: not H or He (core species) and not C
@@ -673,21 +669,14 @@ struct NCRNetwork {
         Real v[hot::NCOL];
         c.s.cie.Eval(T, v);
         cie = hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE], v[hot::LAMBDA_METAL]);
-        if (c.s.cool_hyd_cie) HotHydrogen<Real>(T, n_h*v[hot::LAMBDA_H], c, &cooling);
+        if (c.s.cool_hyd_cie) {
+          hot::BlendHydrogen<Real>(T, c.s.temp_hot0, c.s.temp_hot1, n_h*v[hot::LAMBDA_H],
+                                   &cooling);
+        }
       }
       hot::Blend<Real>(T, c.s.temp_hot0, c.s.temp_hot1, cie, &heating, &other);
     }
     return HeatCool{heating, cooling + other};
-  }
-
-
-  //! Above temp_hot0: the hydrogen cooling times 1 - w plus w times the CIE hydrogen
-  //! cooling cie [erg s^-1 per H]
-  template <class S>
-  KOKKOS_INLINE_FUNCTION static void HotHydrogen(const S &T, const S &cie, const Cell &c,
-                                                 S *cooling) {
-    const S w = hot::Weight<S>(T, c.s.temp_hot0, c.s.temp_hot1);
-    *cooling = (1.0 - w)*(*cooling) + w*cie;
   }
 
   static constexpr bool EDOT_DERIVATIVE = TABLE;  // EdotWithDerivative, dual numbers
@@ -827,7 +816,8 @@ struct NCRNetwork {
       const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
                                          col(gow17::C_CIE + hot::LAMBDA_METAL));
       if (c.s.cool_hyd_cie) {
-        HotHydrogen<S>(Ts, n_h*col(gow17::C_CIE + hot::LAMBDA_H), c, &cooling);
+        hot::BlendHydrogen<S>(Ts, c.s.temp_hot0, c.s.temp_hot1,
+                              n_h*col(gow17::C_CIE + hot::LAMBDA_H), &cooling);
       }
       hot::Blend<S>(Ts, c.s.temp_hot0, c.s.temp_hot1, cie, &heating, &other);
     }

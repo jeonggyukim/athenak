@@ -148,8 +148,7 @@ struct GOW17Network {
     hot::CIESource src;
     s.hot = s.hot && selected;
     if (s.hot) {
-      src = hot::ReadCIESource(pin->GetOrAddString(
-          b, "cie_table", DataPath("inputs/chemistry2/cie/tigress_coolftn_ncr.txt")));
+      src = hot::ReadCIESource(pin, b);
     }
     if constexpr (TABLE) {
       s.table = gow17::BuildGOW17Table(s.kgr_h2_const, gow17::ROWS_PER_OCTAVE, &s.ci_he,
@@ -272,10 +271,7 @@ struct GOW17Network {
   KOKKOS_INLINE_FUNCTION static Real HotWeight(const Real T, const Cell &c, Real *dw_dT) {
     *dw_dT = 0.0;
     if (!c.s.hot) return 0.0;
-    const dual::Dual w =
-        hot::Weight<dual::Dual>(dual::Dual(T, 1.0), c.s.temp_hot0, c.s.temp_hot1);
-    *dw_dT = w.d;
-    return w.v;
+    return hot::WeightAndDerivative(T, c.s.temp_hot0, c.s.temp_hot1, dw_dT);
   }
 
   //! Ion-stage hooks. GOW17 stores O+, which tracked oxygen stages take over; the ghost
@@ -518,22 +514,13 @@ struct GOW17Network {
     if (c.s.hot && T > c.s.temp_hot0) {
       Real v[hot::NCOL];
       CIEAt(c, T, v);
-      HotBlend<Real>(T, hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE],
-                                                v[hot::LAMBDA_METAL]), c,
-                     cooling_h, &heating, &cooling);
+      // hydrogen part (Ly-alpha, H I collisional ionization) kept out of the blend
+      hot::BlendExceptHydrogen<Real>(
+          T, c.s.temp_hot0, c.s.temp_hot1,
+          hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE], v[hot::LAMBDA_METAL]),
+          cooling_h, &heating, &cooling);
     }
     return HeatCool{heating, cooling};
-  }
-
-  //! Above temp_hot0: hot::Blend on the cooling other than hydrogen's (cooling_h:
-  //! Ly-alpha, H I collisional ionization)
-  template <class S>
-  KOKKOS_INLINE_FUNCTION static void HotBlend(const S &T, const S &cie, const Cell &c,
-                                              const S &cooling_h, S *heating,
-                                              S *cooling) {
-    S other = *cooling - cooling_h;
-    hot::Blend<S>(T, c.s.temp_hot0, c.s.temp_hot1, cie, heating, &other);
-    *cooling = cooling_h + other;
   }
 
   //! edot in code units, and d(edot)/de at fixed species, from one dual-number pass
@@ -697,7 +684,8 @@ struct GOW17Network {
     if (c.s.hot && T > c.s.temp_hot0) {
       const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
                                          col(gow17::C_CIE + hot::LAMBDA_METAL));
-      HotBlend<S>(Ts, cie, c, cooling_h, &heating, &cooling);
+      hot::BlendExceptHydrogen<S>(Ts, c.s.temp_hot0, c.s.temp_hot1, cie, cooling_h,
+                                  &heating, &cooling);
     }
     return HeatCoolT<S>{heating, cooling};
   }
