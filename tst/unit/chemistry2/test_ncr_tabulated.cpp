@@ -53,8 +53,8 @@ int main(int argc, char *argv[]) {
   std::vector<double> drate, dheat, dcool, dderiv;
   // first half Moseley H2 cooling, second half Glover & Abel
   for (int n = 0; n < 4000; ++n) {
-    const auto h2c = n < 2000 ? chemistry2::terms::H2Cooling::MOSELEY
-                              : chemistry2::terms::H2Cooling::GLOVER;
+    const auto h2c = n < 2000 ? chemistry2::processes::H2Cooling::MOSELEY
+                              : chemistry2::processes::H2Cooling::GLOVER;
     st.h2_cooling = h2c;
     sa.h2_cooling = h2c;
     const Real n_h = std::pow(10.0, -2.0 + 6.0*u(rng));

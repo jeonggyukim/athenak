@@ -3,10 +3,10 @@
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file test_terms_analytic.cpp
-//! \brief TermList::SumAnalytic (columns computed at T) against the full Thermo fits, for
-//!        the terms with columns that the analytic paths use: H2 formation and pumping
-//!        heating, and C II, C I, O I fine-structure cooling.
+//! \file test_processes_analytic.cpp
+//! \brief ProcessList::SumAnalytic (columns computed at T) against the full Thermo fits,
+//!        for the processes with columns that the analytic paths use: H2 formation and
+//!        pumping heating, and C II, C I, O I fine-structure cooling.
 
 #include <cmath>
 #include <cstdio>
@@ -14,13 +14,13 @@
 
 #include "athena.hpp"
 #include "check.hpp"
-#include "chemistry2/thermo/terms/atomic_terms.hpp"
-#include "chemistry2/thermo/terms/heating_terms.hpp"
+#include "chemistry2/thermo/processes/atomic.hpp"
+#include "chemistry2/thermo/processes/heating.hpp"
 #include "abundances.hpp"
 
 namespace {
 
-namespace terms = chemistry2::terms;
+namespace processes = chemistry2::processes;
 using Thermo = chemistry2::Thermo;
 using test_abund::X_C;
 using test_abund::X_O;
@@ -46,8 +46,8 @@ int main(int argc, char *argv[]) {
     const Real kgr_n = LogU(1.0e-20, 1.0e-12), k_ph = LogU(1.0e-16, 1.0e-9);
     const Real h2_ref = Thermo::HeatingH2gr(x_hi, x_h2, n_h, T, kgr_n, k_ph) +
                         Thermo::HeatingH2pump(x_hi, x_h2, n_h, T, k_ph);
-    const Real h2 = terms::TermList<terms::H2FormPumpHeating>::SumAnalytic(
-                        terms::H2HeatState<Real>{x_hi, x_h2, n_h, kgr_n, k_ph}, T, 0)
+    const Real h2 = processes::ProcessList<processes::H2FormPumpHeating>::SumAnalytic(
+                        processes::H2HeatState<Real>{x_hi, x_h2, n_h, kgr_n, k_ph}, T, 0)
                         .heating;
     worst_h2 = std::fmax(worst_h2, std::fabs(h2/h2_ref - 1.0));
     const Real x_cii = LogU(1.0e-10, X_C), x_ci = LogU(1.0e-10, X_C);
@@ -56,8 +56,8 @@ int main(int argc, char *argv[]) {
     const Real fs_ref = Thermo::CoolingCII(x_cii, n_hi, n_h2, n_e, T) +
                         Thermo::CoolingCI(x_ci, n_hi, n_h2, n_e, T) +
                         Thermo::CoolingOI(x_oi, n_hi, n_h2, n_e, T);
-    const Real fs = terms::FineStructure::SumAnalytic(
-                        terms::FineStructureState{x_cii, x_ci, x_oi, n_hi, n_h2, n_e,
+    const Real fs = processes::FineStructure::SumAnalytic(
+                        processes::FineStructureState{x_cii, x_ci, x_oi, n_hi, n_h2, n_e,
                                                   T <= 1.0e6},  // Thermo: no C I above
                         T, 0).cooling_other;
     if (fs_ref > 0.0) worst_fs = std::fmax(worst_fs, std::fabs(fs/fs_ref - 1.0));

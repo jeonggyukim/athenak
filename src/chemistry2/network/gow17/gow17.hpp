@@ -33,11 +33,11 @@
 #include "chemistry2/thermo/dust.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
-#include "chemistry2/thermo/terms/atomic_terms.hpp"
-#include "chemistry2/thermo/terms/dust_terms.hpp"
-#include "chemistry2/thermo/terms/heating_terms.hpp"
-#include "chemistry2/thermo/terms/ionized_terms.hpp"
-#include "chemistry2/thermo/terms/molecular_terms.hpp"
+#include "chemistry2/thermo/processes/atomic.hpp"
+#include "chemistry2/thermo/processes/dust.hpp"
+#include "chemistry2/thermo/processes/heating.hpp"
+#include "chemistry2/thermo/processes/ionized.hpp"
+#include "chemistry2/thermo/processes/molecular.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -108,7 +108,7 @@ struct GOW17Network {
     bool hii_cooling = false;
     // H2 rovibrational cooling: Moseley et al. (2021), zero above temp_hot1, as NCR; or
     // the Glover & Abel (2008) fits of src/chemistry, for parity with it
-    terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;
+    processes::H2Cooling h2_cooling = processes::H2Cooling::MOSELEY;
   };
 
   //! Read <chemistry2> GOW17_* keys; load the data files and build the rate table only
@@ -121,7 +121,7 @@ struct GOW17Network {
     s.temp_hot0 = pin->GetOrAddReal(b, "GOW17_temp_hot0", 2.0e4);
     s.temp_hot1 = pin->GetOrAddReal(b, "GOW17_temp_hot1", 3.5e4);
     s.zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
-    s.h2_cooling = terms::ParseH2Cooling(
+    s.h2_cooling = processes::ParseH2Cooling(
         pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley"), "GOW17_H2_cooling");
     // the data files are read only for the selected version of GOW17
     const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0 &&
@@ -438,13 +438,14 @@ struct GOW17Network {
     Real heating = 0.0;
     if (T <= c.s.t_max_heating) {
       const Real k_h2_photo = c.kph[gow17::IPH_H2];
-      const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
-      heating =
-          terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<Real>(cd).heating;
-      heating += terms::TermList<terms::PEHeating>::Sum<Real>(
-                     terms::PEState<Real>{c.g0, c.s.zd, T, n_h*g.e}).heating;
-      heating += terms::TermList<terms::H2FormPumpHeating>::SumAnalytic(
-                     terms::H2HeatState<Real>{g.h, y[IH2], n_h, r.kgr[gow17::IGR_H2],
+      const processes::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2,
+                                      k_h2_photo};
+      heating = processes::ProcessList<processes::CRHeating,
+                                       processes::H2DissHeating>::Sum<Real>(cd).heating;
+      heating += processes::ProcessList<processes::PEHeating>::Sum<Real>(
+                     processes::PEState<Real>{c.g0, c.s.zd, T, n_h*g.e}).heating;
+      heating += processes::ProcessList<processes::H2FormPumpHeating>::SumAnalytic(
+                     processes::H2HeatState<Real>{g.h, y[IH2], n_h, r.kgr[gow17::IGR_H2],
                                               k_h2_photo}, T, 0).heating;
     }
     // cooling
@@ -452,46 +453,53 @@ struct GOW17Network {
     if (T >= c.s.t_min_cooling) {
       const Real T_cap = Kokkos::fmin(T, c.s.t_max_cooling_nm);
       const Real n_hi = n_h*g.h, n_h2 = n_h*y[IH2], n_e = n_h*g.e;
-      const terms::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
+      const processes::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
                                          T_cap <= 1.0e6};
-      cooling = terms::FineStructure::SumAnalytic(fs, T_cap, 0).cooling_other;
-      const Real c_lya = terms::TermList<terms::LymanAlpha>::SumAnalytic(
-                             terms::LymanAlphaState{g.h, n_e}, T, 0).cooling_h;
+      cooling = processes::FineStructure::SumAnalytic(fs, T_cap, 0).cooling_other;
+      const Real c_lya = processes::ProcessList<processes::LymanAlpha>::SumAnalytic(
+                             processes::LymanAlphaState{g.h, n_e}, T, 0).cooling_h;
       cooling += c_lya;
       cooling_h += c_lya;
-      cooling += terms::TermList<terms::CORotational>::Sum<Real>(
-                     terms::COState<Real>{y[ICO], n_hi, n_h2, n_e, n_h, T_cap, c.grad_v,
-                                          c.s.leff_co_max})
+      cooling += processes::ProcessList<processes::CORotational>::Sum<Real>(
+                     processes::COState<Real>{y[ICO], n_hi, n_h2, n_e, n_h, T_cap,
+                                              c.grad_v, c.s.leff_co_max})
                      .cooling_other;
       if (c.s.h2_rovib_cooling) {
-        const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
-        cooling += terms::H2RovibrationalAt(
-            terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h, T_cap);
+        const processes::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS],
+                                         n_e};
+        cooling += processes::H2RovibrationalAt(
+            processes::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h,
+            T_cap);
       }
-      cooling += terms::TermList<terms::GrainRecCooling>::Sum<Real>(
-                     terms::DustState<Real>{T_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
-                                            c.s.alpha_gd}).cooling_other;
-      const terms::CollisionalState<Real> cs{
+      cooling += processes::ProcessList<processes::GrainRecCooling>::Sum<Real>(
+                     processes::DustState<Real>{T_cap, n_h, n_e, c.g0, c.s.zd,
+                                                c.s.temp_dust, c.s.alpha_gd})
+                     .cooling_other;
+      const processes::CollisionalState<Real> cs{
           g.h, y[IH2], g.e, g.he, r.k2[gow17::I2_H2_H], r.k2[gow17::I2_H2_H2],
           r.k2[gow17::I2_H_E], r.k2[gow17::I2_HE_E], c.s.chi_he_erg};
-      cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
-      const Real c_hi = terms::TermList<terms::HICollIon>::Sum<Real>(cs).cooling_h;
+      cooling +=
+          processes::ProcessList<processes::H2CollDiss>::Sum<Real>(cs).cooling_other;
+      const Real c_hi =
+          processes::ProcessList<processes::HICollIon>::Sum<Real>(cs).cooling_h;
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {  // r.k2 carries n_H: alpha_B = k2[HP_E]/n_H
-        const Real c_hii = terms::HIICooling::SumAnalytic(
-            terms::IonizedState{n_h, g.e, y[IH_PLUS]}, T,
-            terms::HIIColumnContext{r.k2[gow17::I2_HP_E]*c.inv_n_h}).cooling_h;
+        const Real c_hii = processes::HIICooling::SumAnalytic(
+            processes::IonizedState{n_h, g.e, y[IH_PLUS]}, T,
+            processes::HIIColumnContext{r.k2[gow17::I2_HP_E]*c.inv_n_h}).cooling_h;
         cooling += c_hii;
         cooling_h += c_hii;
       }
       if (c.s.he_coll_ion) {
-        cooling += terms::TermList<terms::HeICollIon>::Sum<Real>(cs).cooling_other;
+        cooling +=
+            processes::ProcessList<processes::HeICollIon>::Sum<Real>(cs).cooling_other;
       }
       if (c.s.dust_cooling) {
-        cooling += terms::TermList<terms::GasDust>::Sum<Real>(
-                       terms::DustState<Real>{T, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
-                                              c.s.alpha_gd}).cooling_other;
+        cooling += processes::ProcessList<processes::GasDust>::Sum<Real>(
+                       processes::DustState<Real>{T, n_h, n_e, c.g0, c.s.zd,
+                                                  c.s.temp_dust, c.s.alpha_gd})
+                       .cooling_other;
       }
     }
     if (c.s.hot && T > c.s.temp_hot0) {
@@ -589,41 +597,43 @@ struct GOW17Network {
       }
       const Real k_h2_photo = c.kph[gow17::IPH_H2];
       // cosmic rays and H2 photodissociation: no table columns
-      const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
-      heating =
-          terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
-      heating += terms::TermList<terms::PEHeating>::Sum<S>(
-                     terms::PEState<S>{c.g0, c.s.zd, Ts, n_h*g.e}).heating;
-      heating += terms::TermList<terms::H2FormPumpHeating>::Sum<S>(
-                     terms::H2HeatState<S>{g.h, y[IH2], n_h, kgr, k_h2_photo}, tab, s_t,
-                     dw_t, gow17::C_H2GEFF).heating;
+      const processes::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2,
+                                      k_h2_photo};
+      heating = processes::ProcessList<processes::CRHeating,
+                                       processes::H2DissHeating>::Sum<S>(cd).heating;
+      heating += processes::ProcessList<processes::PEHeating>::Sum<S>(
+                     processes::PEState<S>{c.g0, c.s.zd, Ts, n_h*g.e}).heating;
+      heating += processes::ProcessList<processes::H2FormPumpHeating>::Sum<S>(
+                     processes::H2HeatState<S>{g.h, y[IH2], n_h, kgr, k_h2_photo}, tab,
+                     s_t, dw_t, gow17::C_H2GEFF).heating;
     }
     S cooling = 0.0, cooling_h = 0.0;
     if (T >= c.s.t_min_cooling) {
       const Real n_hi = n_h*g.h, n_h2 = n_h*y[IH2], n_e = n_h*g.e;
       // x_C+, x_C, x_O, n_HI, n_H2, n_e, C I on
-      const terms::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
+      const processes::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
                                          T_cap <= 1.0e6};
-      cooling = terms::FineStructure::Sum<S>(fs, tab, s_cap, dw_cap, gow17::C_CII)
+      cooling = processes::FineStructure::Sum<S>(fs, tab, s_cap, dw_cap, gow17::C_CII)
                     .cooling_other;
-      cooling_h = terms::TermList<terms::LymanAlpha>::Sum<S>(
-                      terms::LymanAlphaState{g.h, n_e}, tab, s_t, dw_t, gow17::C_LYA)
+      cooling_h = processes::ProcessList<processes::LymanAlpha>::Sum<S>(
+                      processes::LymanAlphaState{g.h, n_e}, tab, s_t, dw_t, gow17::C_LYA)
                       .cooling_h;
       cooling += cooling_h;
-      cooling += terms::TermList<terms::CORotational>::Sum<S>(
-                     terms::COState<S>{y[ICO], n_hi, n_h2, n_e, n_h, Ts_cap, c.grad_v,
+      cooling += processes::ProcessList<processes::CORotational>::Sum<S>(
+                     processes::COState<S>{y[ICO], n_hi, n_h2, n_e, n_h, Ts_cap, c.grad_v,
                                        c.s.leff_co_max})
                      .cooling_other;
       if (c.s.h2_rovib_cooling) {
-        const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
-        cooling += terms::TermList<terms::H2Rovibrational>::Sum<S>(
-                       terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
-                       s_cap, dw_cap, gow17::C_H2COOL)
+        const processes::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS],
+                                         n_e};
+        cooling += processes::ProcessList<processes::H2Rovibrational>::Sum<S>(
+                       processes::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1},
+                       tab, s_cap, dw_cap, gow17::C_H2COOL)
                        .cooling_other;
       }
-      cooling += terms::TermList<terms::GrainRecCooling>::Sum<S>(
-                     terms::DustState<S>{Ts_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
-                                         c.s.alpha_gd})
+      cooling += processes::ProcessList<processes::GrainRecCooling>::Sum<S>(
+                     processes::DustState<S>{Ts_cap, n_h, n_e, c.g0, c.s.zd,
+                                             c.s.temp_dust, c.s.alpha_gd})
                      .cooling_other;
       S k_h2_h = r.k2[gow17::I2_H2_H], k_h2_h2 = r.k2[gow17::I2_H2_H2];
       S k_h_e = r.k2[gow17::I2_H_E];
@@ -647,25 +657,26 @@ struct GOW17Network {
       if constexpr (DERIV) {
         if (c.s.he_coll_ion) k_he_e.d = n_h*col(gow17::C_K2 + gow17::I2_HE_E).d;
       }
-      const terms::CollisionalState<S> cs{g.h, y[IH2], g.e, g.he, k_h2_h, k_h2_h2,
+      const processes::CollisionalState<S> cs{g.h, y[IH2], g.e, g.he, k_h2_h, k_h2_h2,
                                           k_h_e, k_he_e, c.s.chi_he_erg};
-      cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
-      const S c_hi = terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
+      cooling += processes::ProcessList<processes::H2CollDiss>::Sum<S>(cs).cooling_other;
+      const S c_hi = processes::ProcessList<processes::HICollIon>::Sum<S>(cs).cooling_h;
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {
-        const terms::IonizedState st{n_h, g.e, y[IH_PLUS]};
+        const processes::IonizedState st{n_h, g.e, y[IH_PLUS]};
         const S c_hii =
-            terms::HIICooling::Sum<S>(st, tab, s_t, dw_t, gow17::C_HII_FF).cooling_h;
+            processes::HIICooling::Sum<S>(st, tab, s_t, dw_t, gow17::C_HII_FF).cooling_h;
         cooling += c_hii;
         cooling_h += c_hii;
       }
       if (c.s.he_coll_ion) {  // value from Prepare
-        cooling += terms::TermList<terms::HeICollIon>::Sum<S>(cs).cooling_other;
+        cooling +=
+            processes::ProcessList<processes::HeICollIon>::Sum<S>(cs).cooling_other;
       }
       if (c.s.dust_cooling) {
-        cooling += terms::TermList<terms::GasDust>::Sum<S>(
-                       terms::DustState<S>{Ts, n_h, n_e, c.g0, c.s.zd,
+        cooling += processes::ProcessList<processes::GasDust>::Sum<S>(
+                       processes::DustState<S>{Ts, n_h, n_e, c.g0, c.s.zd,
                                            c.s.temp_dust, c.s.alpha_gd})
                        .cooling_other;
       }

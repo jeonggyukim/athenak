@@ -1,23 +1,23 @@
-#ifndef CHEMISTRY2_THERMO_TERMS_DUST_TERMS_HPP_
-#define CHEMISTRY2_THERMO_TERMS_DUST_TERMS_HPP_
+#ifndef CHEMISTRY2_THERMO_PROCESSES_DUST_HPP_
+#define CHEMISTRY2_THERMO_PROCESSES_DUST_HPP_
 //========================================================================================
 // AthenaXXX astrophysical plasma code
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file dust_terms.hpp
-//! \brief Dust cooling terms for TermList, without table columns
+//! \file dust.hpp
+//! \brief Dust cooling processes for ProcessList, without table columns
 
 #include <type_traits>
 
 #include "chemistry2/thermo/dust.hpp"
-#include "chemistry2/thermo/terms/term_list.hpp"
+#include "chemistry2/thermo/processes/process_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 
 namespace chemistry2 {
-namespace terms {
+namespace processes {
 
-//! State read by the dust terms; T carries d/dT when S is dual
+//! State read by the dust processes; T carries d/dT when S is dual
 template <class S>
 struct DustState {
   S T;            // gas temperature [K]
@@ -54,7 +54,7 @@ struct GasDust {
   }
 };
 
-}  // namespace terms
+}  // namespace processes
 }  // namespace chemistry2
 
-#endif  // CHEMISTRY2_THERMO_TERMS_DUST_TERMS_HPP_
+#endif  // CHEMISTRY2_THERMO_PROCESSES_DUST_HPP_

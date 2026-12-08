@@ -15,10 +15,10 @@
 #include "chemistry2/network/gow17/gow17_rates.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
-#include "chemistry2/thermo/terms/atomic_terms.hpp"
-#include "chemistry2/thermo/terms/heating_terms.hpp"
-#include "chemistry2/thermo/terms/ionized_terms.hpp"
-#include "chemistry2/thermo/terms/molecular_terms.hpp"
+#include "chemistry2/thermo/processes/atomic.hpp"
+#include "chemistry2/thermo/processes/heating.hpp"
+#include "chemistry2/thermo/processes/ionized.hpp"
+#include "chemistry2/thermo/processes/molecular.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/row_table.hpp"
 
@@ -47,17 +47,17 @@ enum : int {
                                          // zero without a CIE table
   C_HII_FF = C_CIE + hot::NCOL,          // free-free factor g_ff sqrt(T4) 1.422e-25
   C_HII_REC,                             // recombination energy times alpha_B
-  // C_HII_FF, C_HII_REC are read together as terms::HIICooling
+  // C_HII_FF, C_HII_REC are read together as processes::HIICooling
                                          // [erg cm^3 s^-1]
   N_COLS
 };
-static_assert(C_HII_REC == C_HII_FF + terms::HIICooling::Offset<1>());
-static_assert(C_CI == C_CII + terms::FineStructure::Offset<1>());
-static_assert(C_OI == C_CII + terms::FineStructure::Offset<2>());
-static_assert(C_H2GEFF == C_CII + terms::FineStructure::NCOL);
-static_assert(C_H2COOL == C_H2GEFF + terms::H2FormPumpHeating::NCOL);
-static_assert(C_MOS == C_H2COOL + terms::H2GloverAbel::NCOL);
-static_assert(C_LYA == C_MOS + terms::H2Moseley::NCOL);
+static_assert(C_HII_REC == C_HII_FF + processes::HIICooling::Offset<1>());
+static_assert(C_CI == C_CII + processes::FineStructure::Offset<1>());
+static_assert(C_OI == C_CII + processes::FineStructure::Offset<2>());
+static_assert(C_H2GEFF == C_CII + processes::FineStructure::NCOL);
+static_assert(C_H2COOL == C_H2GEFF + processes::H2FormPumpHeating::NCOL);
+static_assert(C_MOS == C_H2COOL + processes::H2GloverAbel::NCOL);
+static_assert(C_LYA == C_MOS + processes::H2Moseley::NCOL);
 
 // Every column holds the value and is interpolated linearly. At 64 rows per octave the
 // worst case is an Arrhenius or Boltzmann factor exp(-x) at the bottom of an octave,
@@ -86,12 +86,14 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
     v[C_GR_TFAC + s] = tr.gr_tfac[s];
     v[C_GR_TEXP + s] = tr.gr_texp[s];
   }
-  terms::FineStructure::Columns(T, 0, &v[C_CII]);
-  terms::TermList<terms::H2FormPumpHeating>::Columns(T, 0, &v[C_H2GEFF]);
-  terms::TermList<terms::H2GloverAbel, terms::H2Moseley>::Columns(T, 0, &v[C_H2COOL]);
-  terms::TermList<terms::LymanAlpha>::Columns(T, 0, &v[C_LYA]);
+  processes::FineStructure::Columns(T, 0, &v[C_CII]);
+  processes::ProcessList<processes::H2FormPumpHeating>::Columns(T, 0, &v[C_H2GEFF]);
+  processes::ProcessList<processes::H2GloverAbel, processes::H2Moseley>::Columns(
+      T, 0, &v[C_H2COOL]);
+  processes::ProcessList<processes::LymanAlpha>::Columns(T, 0, &v[C_LYA]);
   for (int k = 0; k < hot::NCOL; ++k) v[C_CIE + k] = 0.0;  // FillCIE
-  terms::HIICooling::Columns(T, terms::HIIColumnContext{tr.k2[I2_HP_E]}, &v[C_HII_FF]);
+  processes::HIICooling::Columns(T, processes::HIIColumnContext{tr.k2[I2_HP_E]},
+                                 &v[C_HII_FF]);
   for (int c = 0; c < N_COLS; ++c) row[c] = v[c];
 }
 

@@ -1,22 +1,22 @@
-#ifndef CHEMISTRY2_THERMO_TERMS_HEATING_TERMS_HPP_
-#define CHEMISTRY2_THERMO_TERMS_HEATING_TERMS_HPP_
+#ifndef CHEMISTRY2_THERMO_PROCESSES_HEATING_HPP_
+#define CHEMISTRY2_THERMO_PROCESSES_HEATING_HPP_
 //========================================================================================
 // AthenaXXX astrophysical plasma code
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file heating_terms.hpp
-//! \brief Heating terms for TermList
+//! \file heating.hpp
+//! \brief Heating processes for ProcessList
 
 #include <type_traits>
 
-#include "chemistry2/thermo/terms/term_list.hpp"
+#include "chemistry2/thermo/processes/process_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 
 namespace chemistry2 {
-namespace terms {
+namespace processes {
 
-//! State read by the cosmic-ray and H2 photodissociation heating terms
+//! State read by the cosmic-ray and H2 photodissociation heating processes
 struct CRDissState {
   Real x_e, x_hi, x_h2;
   Real xi_cr;    // primary cosmic-ray ionization rate per H [s^-1]
@@ -48,7 +48,7 @@ struct H2DissHeating {
   }
 };
 
-//! State read by the photoelectric heating term; T carries d/dT when S is dual
+//! State read by the photoelectric heating process; T carries d/dT when S is dual
 template <class S>
 struct PEState {
   Real g0;   // FUV radiation field [Draine units]
@@ -70,7 +70,7 @@ struct PEHeating {
   }
 };
 
-//! State read by the H2 formation and pumping heating term; kgr carries its own d/dT
+//! State read by the H2 formation and pumping heating process; kgr carries its own d/dT
 //! when S is dual
 template <class S>
 struct H2HeatState {
@@ -99,7 +99,7 @@ struct H2FormPumpHeating {
   }
 };
 
-}  // namespace terms
+}  // namespace processes
 }  // namespace chemistry2
 
-#endif  // CHEMISTRY2_THERMO_TERMS_HEATING_TERMS_HPP_
+#endif  // CHEMISTRY2_THERMO_PROCESSES_HEATING_HPP_

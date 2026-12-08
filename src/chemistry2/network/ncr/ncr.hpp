@@ -14,9 +14,10 @@
 //!   2x2 system (Tigris UpdateChemistry), followed by the RAMSES-style closure and the
 //!   free-electron update with the new abundances. The substep is limited by the
 //!   absolute rates of change of x_H2 and x_H+, as in Tigris. Heating and cooling use
-//!   the terms shared with GOW17 (thermo.hpp) and the NCR terms (ionized.hpp,
-//!   H2Rovibrational, Moseley or Glover by NCR_H2_cooling); above temp_hot0 they hand over to the CIE table
-//!   (hot_gas.hpp).
+//!   the processes shared with GOW17 (thermo/processes/) and NCR's own
+//!   (thermo/processes/ionized.hpp, H2Rovibrational, Moseley or Glover by
+//!   NCR_H2_cooling); above temp_hot0 they hand over to the CIE table
+//!   (thermo/hot_gas.hpp).
 
 #include <array>
 #include <stdexcept>
@@ -36,11 +37,11 @@
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
-#include "chemistry2/thermo/terms/atomic_terms.hpp"
-#include "chemistry2/thermo/terms/dust_terms.hpp"
-#include "chemistry2/thermo/terms/heating_terms.hpp"
-#include "chemistry2/thermo/terms/ionized_terms.hpp"
-#include "chemistry2/thermo/terms/molecular_terms.hpp"
+#include "chemistry2/thermo/processes/atomic.hpp"
+#include "chemistry2/thermo/processes/dust.hpp"
+#include "chemistry2/thermo/processes/heating.hpp"
+#include "chemistry2/thermo/processes/ionized.hpp"
+#include "chemistry2/thermo/processes/molecular.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -82,7 +83,8 @@ struct NCRNetwork {
     RowTable table;              // NCR rate table (TABLE only)
     bool case_a = false;         // H+ recombination: case A instead of B (as Cloudy CIE)
     bool nebular = true;         // nebular line fit; off when tracked O ions cool by line
-    terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;  // H2 rovibrational model
+    // H2 rovibrational model
+    processes::H2Cooling h2_cooling = processes::H2Cooling::MOSELEY;
     Real temp_hot0 = ncr::TEMP_HOT0;  // hot-gas window [temp_hot0, temp_hot1] [K]
     hot::CIETable cie;           // CIE helium and metal terms (analytic path only; the
                                  // table path reads them from gow17::C_CIE columns)
@@ -99,7 +101,7 @@ struct NCRNetwork {
   //! the rate table only when an NCR network is selected
   static Settings ReadSettings(ParameterInput *pin, const std::string &b) {
     Settings s = ReadValues(pin, b);
-    s.h2_cooling = terms::ParseH2Cooling(
+    s.h2_cooling = processes::ParseH2Cooling(
         pin->GetOrAddString(b, "NCR_H2_cooling", "moseley"), "NCR_H2_cooling");
     s.temp_hot0 = pin->GetOrAddReal(b, "NCR_temp_hot0", ncr::TEMP_HOT0);
     s.cool_hyd_cie = pin->GetOrAddBoolean(b, "NCR_cool_hyd_cie", false);
@@ -604,58 +606,61 @@ struct NCRNetwork {
     const Real k_ph_h2 = c.xi_diss_h2;
     // heating: cosmic rays, photoelectric, H2 formation on grains, UV pumping and
     // photodissociation of H2
-    const terms::CRDissState cd{x_e, x_hi, x_h2,
+    const processes::CRDissState cd{x_e, x_hi, x_h2,
                                 c.xi_cr, Thermo::CRHeatPerH2(n_h), k_ph_h2};
     Real heating =
-        terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<Real>(cd).heating;
-    heating += terms::TermList<terms::PEHeating>::Sum<Real>(
-                   terms::PEState<Real>{c.chi, c.s.zd, T, n_e}).heating;
-    heating += terms::TermList<terms::H2FormPumpHeating>::SumAnalytic(
-                   terms::H2HeatState<Real>{x_hi, x_h2, n_h, sub.kgr*n_h, k_ph_h2}, T, 0)
+        processes::ProcessList<processes::CRHeating, processes::H2DissHeating>::Sum<Real>(
+            cd).heating;
+    heating += processes::ProcessList<processes::PEHeating>::Sum<Real>(
+                   processes::PEState<Real>{c.chi, c.s.zd, T, n_e}).heating;
+    heating += processes::ProcessList<processes::H2FormPumpHeating>::SumAnalytic(
+                   processes::H2HeatState<Real>{x_hi, x_h2, n_h, sub.kgr*n_h, k_ph_h2}, T,
+                   0)
                    .heating;
     // non-hydrogen cold-gas cooling (fine-structure, CO, nebular, grain recombination,
     // gas-dust), handed to CIE above temp_hot0
-    Real other = terms::FineStructure::SumAnalytic(
-                     terms::FineStructureState{sub.x_cii, sub.x_ci, sub.x_oi, n_hi, n_h2,
-                                               n_e, T <= 1.0e6},
+    Real other = processes::FineStructure::SumAnalytic(
+                     processes::FineStructureState{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,
+                                                   n_h2, n_e, T <= 1.0e6},
                      T, 0).cooling_other;
     if (sub.x_co > 0.0) {
-      other += terms::TermList<terms::CORotational>::Sum<Real>(
-                   terms::COState<Real>{sub.x_co, n_hi, n_h2, n_e, n_h, T, c.grad_v,
+      other += processes::ProcessList<processes::CORotational>::Sum<Real>(
+                   processes::COState<Real>{sub.x_co, n_hi, n_h2, n_e, n_h, T, c.grad_v,
                                         c.s.leff_co_max})
                    .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {
-      other += terms::TermList<terms::NebularLines>::SumAnalytic(
-                   terms::NebularState<Real>{T, n_h, x_e, x_hii, c.s.zg}, T, 0)
+      other += processes::ProcessList<processes::NebularLines>::SumAnalytic(
+                   processes::NebularState<Real>{T, n_h, x_e, x_hii, c.s.zg}, T, 0)
                    .cooling_other;
     }
-    const terms::DustState<Real> ds{T, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
+    const processes::DustState<Real> ds{T, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
                                     c.s.alpha_gd};
-    other += terms::TermList<terms::GrainRecCooling>::Sum<Real>(ds).cooling_other;
+    other +=
+        processes::ProcessList<processes::GrainRecCooling>::Sum<Real>(ds).cooling_other;
     if (c.s.dust_cooling) {
-      other += terms::TermList<terms::GasDust>::Sum<Real>(ds).cooling_other;
+      other += processes::ProcessList<processes::GasDust>::Sum<Real>(ds).cooling_other;
     }
     // hydrogen cooling: Ly-alpha, H2 rovibrational lines, H II recombination and
     // free-free, H2 collisional dissociation, H I collisional ionization
     Real cooling = 0.0;
     if (T > 3.0e3) {
-      cooling += terms::TermList<terms::LymanAlpha>::SumAnalytic(
-                     terms::LymanAlphaState{x_hi, n_e}, T, 0).cooling_h;
+      cooling += processes::ProcessList<processes::LymanAlpha>::SumAnalytic(
+                     processes::LymanAlphaState{x_hi, n_e}, T, 0).cooling_h;
     }
     if (c.s.h2_rovib_cooling) {
-      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
-      cooling += terms::H2RovibrationalAt(
-          terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
+      const processes::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
+      cooling += processes::H2RovibrationalAt(
+          processes::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
-    cooling += terms::HIICooling::SumAnalytic(
-                   terms::IonizedState{n_h, x_e, x_hii}, T,
-                   terms::HIIColumnContext{ncr::AlphaBHII(T)}).cooling_h;
+    cooling += processes::HIICooling::SumAnalytic(
+                   processes::IonizedState{n_h, x_e, x_hii}, T,
+                   processes::HIIColumnContext{ncr::AlphaBHII(T)}).cooling_h;
     // NCR has no He I ionization cooling: x_he and chi_he are 0
-    const terms::CollisionalState<Real> cs{x_hi, x_h2, x_e, 0.0, sub.k_h2_h*n_h,
+    const processes::CollisionalState<Real> cs{x_hi, x_h2, x_e, 0.0, sub.k_h2_h*n_h,
                                            sub.k_h2_h2*n_h, sub.k_coll_hi*n_h, 0.0, 0.0};
-    cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
-    cooling += terms::TermList<terms::HICollIon>::Sum<Real>(cs).cooling_h;
+    cooling += processes::ProcessList<processes::H2CollDiss>::Sum<Real>(cs).cooling_other;
+    cooling += processes::ProcessList<processes::HICollIon>::Sum<Real>(cs).cooling_h;
     // hot gas: blend toward the CIE helium and metal (and optionally hydrogen) cooling
     if (T > c.s.temp_hot0) {
       Real cie = 0.0;
@@ -744,54 +749,54 @@ struct NCRNetwork {
       }
     }
     // cosmic rays and H2 photodissociation: no table columns
-    const terms::CRDissState cd{x_e, x_hi, x_h2,
+    const processes::CRDissState cd{x_e, x_hi, x_h2,
                                 c.xi_cr, Thermo::CRHeatPerH2(n_h), k_ph_h2};
-    S heating =
-        terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
-    heating += terms::TermList<terms::PEHeating>::Sum<S>(
-                   terms::PEState<S>{c.chi, c.s.zd, Ts, n_e}).heating;
-    heating += terms::TermList<terms::H2FormPumpHeating>::Sum<S>(
-                   terms::H2HeatState<S>{x_hi, x_h2, n_h, kgr_n, k_ph_h2}, tab, s_t, dw,
-                   gow17::C_H2GEFF).heating;
+    S heating = processes::ProcessList<processes::CRHeating,
+                                       processes::H2DissHeating>::Sum<S>(cd).heating;
+    heating += processes::ProcessList<processes::PEHeating>::Sum<S>(
+                   processes::PEState<S>{c.chi, c.s.zd, Ts, n_e}).heating;
+    heating += processes::ProcessList<processes::H2FormPumpHeating>::Sum<S>(
+                   processes::H2HeatState<S>{x_hi, x_h2, n_h, kgr_n, k_ph_h2}, tab, s_t,
+                   dw, gow17::C_H2GEFF).heating;
     // cooling: fine-structure lines from GOW17's columns
     // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (hot::Blend)
-    const terms::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,
+    const processes::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,
                                        n_h2,      n_e,      true};
     S other =
-        terms::FineStructure::Sum<S>(fs, tab, s_t, dw, gow17::C_CII).cooling_other;
+        processes::FineStructure::Sum<S>(fs, tab, s_t, dw, gow17::C_CII).cooling_other;
     if (sub.x_co > 0.0) {
-      other += terms::TermList<terms::CORotational>::Sum<S>(
-                   terms::COState<S>{sub.x_co, n_hi, n_h2, n_e, n_h, Ts, c.grad_v,
+      other += processes::ProcessList<processes::CORotational>::Sum<S>(
+                   processes::COState<S>{sub.x_co, n_hi, n_h2, n_e, n_h, Ts, c.grad_v,
                                      c.s.leff_co_max})
                    .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {  // nebular lines
-      other += terms::TermList<terms::NebularLines>::Sum<S>(
-                   terms::NebularState<S>{Ts, n_h, x_e, x_hii, c.s.zg}, tab, s_t, dw,
+      other += processes::ProcessList<processes::NebularLines>::Sum<S>(
+                   processes::NebularState<S>{Ts, n_h, x_e, x_hii, c.s.zg}, tab, s_t, dw,
                    ncr::C_NEB)
                    .cooling_other;
     }
-    const terms::DustState<S> ds{Ts, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
+    const processes::DustState<S> ds{Ts, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
                                  c.s.alpha_gd};
-    other += terms::TermList<terms::GrainRecCooling>::Sum<S>(ds).cooling_other;
+    other += processes::ProcessList<processes::GrainRecCooling>::Sum<S>(ds).cooling_other;
     if (c.s.dust_cooling) {
-      other += terms::TermList<terms::GasDust>::Sum<S>(ds).cooling_other;
+      other += processes::ProcessList<processes::GasDust>::Sum<S>(ds).cooling_other;
     }
     S cooling = 0.0;
     if (T > 3.0e3) {
-      cooling += terms::TermList<terms::LymanAlpha>::Sum<S>(
-                     terms::LymanAlphaState{x_hi, n_e}, tab, s_t, dw, gow17::C_LYA)
+      cooling += processes::ProcessList<processes::LymanAlpha>::Sum<S>(
+                     processes::LymanAlphaState{x_hi, n_e}, tab, s_t, dw, gow17::C_LYA)
                      .cooling_h;
     }
     if (c.s.h2_rovib_cooling) {  // hydrogen sum: kept out of the hot-gas blend
-      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
-      cooling += terms::TermList<terms::H2Rovibrational>::Sum<S>(
-                     terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
+      const processes::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
+      cooling += processes::ProcessList<processes::H2Rovibrational>::Sum<S>(
+                     processes::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
                      s_t, dw, gow17::C_H2COOL)
                      .cooling_other;
     }
-    cooling += terms::HIICooling::Sum<S>(terms::IonizedState{n_h, x_e, x_hii}, tab, s_t,
-                                         dw, gow17::C_HII_FF).cooling_h;
+    cooling += processes::HIICooling::Sum<S>(processes::IonizedState{n_h, x_e, x_hii},
+                                             tab, s_t, dw, gow17::C_HII_FF).cooling_h;
     // collisional H2 dissociation and H ionization: values from Prepare, derivative
     // of their temperature dependence from the table
     S k_h2_h = sub.k_h2_h*n_h, k_h2_h2 = sub.k_h2_h2*n_h, k_hi = sub.k_coll_hi*n_h;
@@ -809,10 +814,10 @@ struct NCRNetwork {
       k_hi.d = n_h*col(ncr::C_K_COLL_HI).d;
     }
     // hydrogen sum; NCR has no He I ionization cooling
-    const terms::CollisionalState<S> cs{x_hi, x_h2, x_e, 0.0, k_h2_h, k_h2_h2,
+    const processes::CollisionalState<S> cs{x_hi, x_h2, x_e, 0.0, k_h2_h, k_h2_h2,
                                         k_hi, S(0.0), 0.0};
-    cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
-    cooling += terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
+    cooling += processes::ProcessList<processes::H2CollDiss>::Sum<S>(cs).cooling_other;
+    cooling += processes::ProcessList<processes::HICollIon>::Sum<S>(cs).cooling_h;
     if (T > c.s.temp_hot0) {
       const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
                                          col(gow17::C_CIE + hot::LAMBDA_METAL));
