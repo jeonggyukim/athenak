@@ -16,7 +16,7 @@
 //!        CoreElectronsOf and RemoveCoolingOf hand each element over to its ladder;
 //!        Grid, RateSlot, EnergyFactor, TemperatureWithDerivative and MakeChainCell give
 //!        the ladders the core's rate-table grid, units, temperature and collision
-//!        partners. NCR core only, no higher ions yet.
+//!        partners. Each ladder below the bare nucleus stores the higher ions El_high.
 
 #include <array>
 #include <cstddef>
@@ -252,7 +252,7 @@ struct IonNetwork {
                               const std::string &cie_dir) {
     using L = LadderAt<I>;
     if constexpr (L::HIGH) {
-      const ions::CIEElement cie(cie_dir, std::string(L::FILE_STEM), L::ATOMIC_NUMBER);
+      const ions::CIEElement cie(cie_dir, std::string(L::SYMBOL), L::ATOMIC_NUMBER);
       return ions::BuildIonTable(data, grid, L::ATOMIC_NUMBER, L::NROW, &cie);
     } else {
       return ions::BuildIonTable(data, grid, L::ATOMIC_NUMBER, L::NION);
@@ -334,6 +334,13 @@ struct IonNetwork {
       const Real term = n_e*y[IonRow<I>(k + 1)]*Kokkos::exp(ln_l);
       *cool += term;
       *dcool += term*dln_l_dw*dw;
+    }
+    if constexpr (LadderAt<I>::HIGH) {
+      constexpr int COL = ions::HighCoolingColumn(LadderAt<I>::NROW);
+      const Real term =
+          n_e*y[IonRow<I>(LadderAt<I>::NROW)]*Kokkos::exp(c.ions[I].At(s, COL));
+      *cool += term;
+      *dcool += term*c.ions[I].Diff(s, COL)*dw;
     }
   }
 

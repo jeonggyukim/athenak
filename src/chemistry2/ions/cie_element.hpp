@@ -91,6 +91,19 @@ class CIEElement {
     return (xs < 1.0e-200) ? top_charge + 1 : qs/xs;
   }
 
+  //! Cooling per ion per electron of the stages above top_charge, CIE-weighted
+  //! [erg cm^3 s^-1]; that of stage top_charge + 1 where CIE has none
+  Real HighCooling(const Real T, const int top_charge) const {
+    std::vector<Real> x, lambda;
+    Stages(T, &x, &lambda);
+    Real xs = 0.0, ls = 0.0;
+    for (int q = top_charge + 1; q <= z_; ++q) {
+      xs += x[q];
+      ls += x[q]*lambda[q];
+    }
+    return (xs < 1.0e-200) ? lambda[top_charge + 1] : ls/xs;
+  }
+
  private:
   static void Read(const std::string &fname, std::vector<Real> *log_t,
                    std::vector<std::vector<Real>> *cols) {

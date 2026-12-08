@@ -61,7 +61,7 @@ int main(int argc, char *argv[]) {
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
   const int nsub = chemistry2::SemiImplicit<Net>::Solve(si, c, 0.0, 1.0, y, e);
   const Real T = Net::Temperature(y, e, c);
-  const Real x_o = c.x_el[0], x_oi = x_o - y[3] - y[4];
+  const Real x_o = c.x_el[0], x_oi = x_o - y[3] - y[4] - y[5];
   const Real x_hi = 1.0 - 2.0*y[Net::IH2] - y[Net::IH_PLUS];
   std::printf("  %d substeps, T %.4g K, x_H+ %.3g, x_e %.3g, O I %.3g O+ %.3g O++ %.3g\n",
               nsub, T, y[Net::IH_PLUS], y[Net::IE], x_oi, y[3], y[4]);
@@ -76,7 +76,7 @@ int main(int argc, char *argv[]) {
   // electrons: their sum over carriers, with the oxygen ions in place of x_H+ x_O
   const Net::Substep sub = Net::Prepare(y, e, c);
   const Real x_e_sum =
-      y[Net::IH_PLUS] + sub.x_cii + y[3] + 2.0*y[4] +
+      y[Net::IH_PLUS] + sub.x_cii + Net::IonCharge<0>(y, c, sub) +
       chemistry2::NCRTabulated::XeMol(y[Net::IE], y[Net::IH2], c.base, sub.tc);
   std::printf("  x_e %.6g, sum of carriers %.6g\n", y[Net::IE], x_e_sum);
   report.ExpectNear(y[Net::IE], x_e_sum, 2e-2, 0.0, "electrons = sum of carriers");

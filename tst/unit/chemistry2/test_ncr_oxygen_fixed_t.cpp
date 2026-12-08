@@ -104,7 +104,7 @@ int main(int argc, char *argv[]) {
 
   // hot gas: O+, O++ and O_high against CHIANTI v11 CIE (charge transfer with H does not
   // matter once H is ionized); O_high holds O3+ and above
-  const chemistry2::ions::CIEElement cie(dir + "../cie/chianti_v11/", "o", 8);
+  const chemistry2::ions::CIEElement cie(dir + "../cie/chianti_v11/", "O", 8);
   double worst_hot = 0.0, worst_q = 0.0;
   for (const Real lt : {4.75, 5.0, 5.25, 5.5, 6.0, 7.0}) {
     const Real T = std::pow(10.0, lt);

@@ -8,7 +8,8 @@
 //!        frozen one-ladder IonNetwork1a: Prepare, Temperature, MaxStep, Edot,
 //!        EdotWithDerivative and a full semi-implicit solve, on random states from
 //!        cold gas to 1.8e4 K (below temp_hot0), including an oxygen budget below the
-//!        stored ions and the 1 K floor.
+//!        stored ions and the 1 K floor. NCR,O3's O++ -> O_high link has no ionization
+//!        here, so O_high stays empty; LadderTable is covered by test_ncr_oxygen_fixed_t.
 
 #include <cmath>
 #include <cstdio>
@@ -53,8 +54,9 @@ typename Net::Settings MakeSettings(const std::string &dir) {
     // the O++ -> O_high link with no ionization: O_high is never formed
     namespace ci = chemistry2::ions;
     st.ions[0] = chemistry2::BuildRowTable(
-        st.base.table.grid, 3*ci::LINK_COLS + 1, [&](Real T, Real *row) {
-          row[ci::HighChargeColumn(3)] = 0.0;  // O_high at its row charge
+        st.base.table.grid, 3*ci::LINK_COLS + 2, [&](Real T, Real *row) {
+          row[ci::HighChargeColumn(3)] = 0.0;      // O_high at its row charge
+          row[ci::HighCoolingColumn(3)] = -1000.0;  // and without cooling
           for (int q = 0; q < 3; ++q) {
             Real *r = row + q*ci::LINK_COLS;
             r[ci::L_CI] = (q < 2) ? data.ci.Rate(8, 8 - q, T) : 0.0;
