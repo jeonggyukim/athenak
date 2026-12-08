@@ -8,17 +8,18 @@
 //! \file ion_network.hpp
 //! \brief IonNetwork<Core, Ladders...>: a core chemical network with ion ladders attached
 //!        (Tigris notation, "NCR,O3"). The core's species come first, then each
-//!        ladder's ions El+ .. El^(TOP-1)+; the neutral is the element remainder. The
-//!        core's own functions act on its species; each ladder advances after the core's
-//!        update order, with collisional ionization, recombination and charge transfer
-//!        with H and H+ at the substep's T, n_e, x_H+ and x_H I. The core hooks
-//!        ElementAbundance, SetNeutralAtom, CoreElectronsOf and RemoveCoolingOf hand
-//!        the element over to the ladder; Grid, RateSlot, EnergyFactor,
-//!        TemperatureWithDerivative and MakeChainCell give the ladder the core's
-//!        rate-table grid, units, temperature and collision partners. One ladder, NCR
-//!        core, no higher ions yet.
+//!        ladder's ions El+ .. El^(TOP-1)+, ladders in increasing atomic number; each
+//!        neutral is its element's remainder. The core's own functions act on its
+//!        species; each ladder advances after the core's update order, with collisional
+//!        ionization, recombination and charge transfer with H and H+ at the substep's
+//!        T, n_e, x_H+ and x_H I. The core hooks ElementAbundance, SetNeutralAtom,
+//!        CoreElectronsOf and RemoveCoolingOf hand each element over to its ladder;
+//!        Grid, RateSlot, EnergyFactor, TemperatureWithDerivative and MakeChainCell give
+//!        the ladders the core's rate-table grid, units, temperature and collision
+//!        partners. NCR core only, no higher ions yet.
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -41,32 +42,79 @@
 
 namespace chemistry2 {
 
+namespace ion_detail {
+//! Row of each ladder's first ion: the core's species, then the ladders in order
+template <class... L>
+constexpr std::array<int, sizeof...(L)> FirstRows(const int core_nspec) {
+  const int nion[] = {L::NION...};
+  std::array<int, sizeof...(L)> first = {};
+  int f = core_nspec;
+  for (std::size_t i = 0; i < sizeof...(L); ++i) {
+    first[i] = f;
+    f += nion[i];
+  }
+  return first;
+}
+
+template <class... L>
+constexpr bool IncreasingZ() {
+  const int z[] = {L::ATOMIC_NUMBER...};
+  for (std::size_t i = 1; i < sizeof...(L); ++i) {
+    if (z[i] <= z[i - 1]) return false;
+  }
+  return true;
+}
+
+//! Index of the ladder whose first ion is row k, or -1
+template <class... L>
+constexpr int LadderOfRow(const int core_nspec, const int k) {
+  const std::array<int, sizeof...(L)> first = FirstRows<L...>(core_nspec);
+  for (std::size_t i = 0; i < sizeof...(L); ++i) {
+    if (first[i] == k) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+//! The core's H2/H+ block, then the first row of each ladder
+template <int CORE_NSPEC, int IH2, class Seq, class... L>
+struct LadderOrder;
+template <int CORE_NSPEC, int IH2, std::size_t... Is, class... L>
+struct LadderOrder<CORE_NSPEC, IH2, std::index_sequence<Is...>, L...> {
+  using type = std::integer_sequence<int, IH2, FirstRows<L...>(CORE_NSPEC)[Is]...>;
+};
+}  // namespace ion_detail
+
 template <class Core, class... Ladders>
 struct IonNetwork {
-  static_assert(sizeof...(Ladders) == 1, "one ion ladder for now");
-  using L = std::tuple_element_t<0, std::tuple<Ladders...>>;
-  static constexpr int Z = L::ATOMIC_NUMBER;
-  static constexpr int Q = L::NION;  // top tracked charge
+  static constexpr int NL = sizeof...(Ladders);
+  static_assert(NL >= 1, "at least one ion ladder");
+  static_assert(ion_detail::IncreasingZ<Ladders...>(),
+                "ion ladders in increasing atomic number, one per element");
+  template <std::size_t I>
+  using LadderAt = std::tuple_element_t<I, std::tuple<Ladders...>>;
   using Base = Core;
+  using Ladder = std::make_index_sequence<NL>;
 
-  static constexpr ions::FixedName<32> NAME_STORAGE = [] {
-    ions::FixedName<32> f;
+  static constexpr ions::FixedName<64> NAME_STORAGE = [] {
+    ions::FixedName<64> f;
     f.Append(Core::NAME);
-    f.Append(",");
-    f.Append(L::TOKEN.view());
+    ((f.Append(","), f.Append(Ladders::TOKEN.view())), ...);
     return f;
   }();
   static constexpr std::string_view NAME = NAME_STORAGE.view();  // <chemistry2>/network
   static constexpr bool TABULATED = Base::TABULATED;
   static_assert(TABULATED, "ion tables live on the core's rate-table grid");
 
-  static constexpr int NSPEC = Base::NSPEC + Q;
+  static constexpr int NSPEC = Base::NSPEC + (0 + ... + Ladders::NION);
+  static constexpr std::array<int, NL> FIRST =
+      ion_detail::FirstRows<Ladders...>(Base::NSPEC);  // row of each ladder's El+
   enum : int {IH2 = Base::IH2, IH_PLUS = Base::IH_PLUS, IE = Base::IE,
-              ILADDER = Base::NSPEC};  // ILADDER: row of El+
+              ILADDER = ion_detail::FirstRows<Ladders...>(Base::NSPEC)[0]};
   static constexpr std::array<SpeciesRow, NSPEC> rows = [] {
     std::array<SpeciesRow, NSPEC> r = {};
     for (int i = 0; i < Base::NSPEC; ++i) r[i] = Base::rows[i];
-    for (int q = 1; q <= Q; ++q) r[ILADDER + q - 1] = L::Row(q);
+    int f = Base::NSPEC;
+    ([&] { for (int q = 1; q <= Ladders::NION; ++q) r[f++] = Ladders::Row(q); }(), ...);
     return r;
   }();
   static constexpr bool STORES_ELECTRONS = Base::STORES_ELECTRONS;
@@ -75,65 +123,105 @@ struct IonNetwork {
   static_assert(std::is_same_v<typename Base::UpdateOrder,
                                std::integer_sequence<int, Base::IH2>>,
                 "the core's update order must be its one custom H2/H+ block");
-  using UpdateOrder = std::integer_sequence<int, IH2, ILADDER>;  // core, then ladder
+  using UpdateOrder =
+      typename ion_detail::LadderOrder<Base::NSPEC, IH2, Ladder, Ladders...>::type;
   using StepLimitingSpecies = typename Base::StepLimitingSpecies;
   static constexpr bool MAX_STEP = Base::MAX_STEP;
   static constexpr bool EDOT_DERIVATIVE = Base::EDOT_DERIVATIVE;
 
-  static constexpr int N_COOL = L::N_COOL;
-
   struct Settings {
     typename Base::Settings base;
-    RowTable ions;  // ladder links, on the core table's grid
-    ions::IonCoolingTable cool;  // ion line cooling, on the same grid
+    Kokkos::Array<RowTable, NL> ions;  // ladder links, on the core table's grid
+    Kokkos::Array<ions::IonCoolingTable, NL> cool;  // ion line cooling, same grid
   };
 
+  template <std::size_t I>
+  static void ReadLadder(Settings *s, const ions::IonRateData &data,
+                         const std::string &dir) {
+    using L = LadderAt<I>;
+    s->ions[I] = ions::BuildIonTable(data, Base::Grid(s->base), L::ATOMIC_NUMBER,
+                                     L::NION);
+    std::vector<std::string> names;
+    for (int k = 0; k < L::N_COOL; ++k) {
+      names.push_back(std::string(L::FILE_STEM) + "_" + std::to_string(k + 2));
+    }
+    s->cool[I] = ions::BuildIonCoolingTable(Base::Grid(s->base), dir + "ion_cooling/",
+                                            names);
+  }
+
+  template <std::size_t... Is>
+  static void ReadLadders(Settings *s, const std::string &dir,
+                          std::index_sequence<Is...>) {
+    const ions::IonRateData data(dir);
+    (ReadLadder<Is>(s, data, dir), ...);
+  }
+
   static Settings ReadSettings(ParameterInput *pin, const std::string &b) {
-    Settings s{Base::ReadSettings(pin, b), RowTable(), ions::IonCoolingTable()};
-    Base::template RemoveCoolingOf<Z>(s.base);  // the ladder ions cool by their own lines
+    Settings s{Base::ReadSettings(pin, b), {}, {}};
+    // the ladder ions cool by their own lines
+    (Base::template RemoveCoolingOf<Ladders::ATOMIC_NUMBER>(s.base), ...);
     // the ion data are read only when this chemical network is the one selected
     if (pin->GetOrAddString(b, "network", "") != std::string(NAME)) return s;
     const std::string dir = pin->GetOrAddString(b, "ion_data_dir",
                                                 DataPath("inputs/chemistry2/ions/"));
-    s.ions = ions::BuildIonTable(ions::IonRateData(dir), Base::Grid(s.base), Z, Q);
-    std::vector<std::string> names;
-    for (int k = 0; k < N_COOL; ++k) {
-      names.push_back(std::string(L::FILE_STEM) + "_" + std::to_string(k + 2));
-    }
-    s.cool = ions::BuildIonCoolingTable(Base::Grid(s.base), dir + "ion_cooling/", names);
+    ReadLadders(&s, dir, Ladder{});
     return s;
   }
 
   struct Cell {
     typename Base::Cell base;
-    RowTable ions;
-    ions::IonCoolingTable cool;
-    Real x_el;  // element per H
+    Kokkos::Array<RowTable, NL> ions;
+    Kokkos::Array<ions::IonCoolingTable, NL> cool;
+    Real x_el[NL];  // each ladder's element per H
   };
+
+  template <std::size_t... Is>
+  KOKKOS_INLINE_FUNCTION static void SetAbundances(Cell *c, std::index_sequence<Is...>) {
+    ((c->x_el[Is] =
+          Base::template ElementAbundance<LadderAt<Is>::ATOMIC_NUMBER>(c->base)), ...);
+  }
 
   KOKKOS_INLINE_FUNCTION static Cell MakeCell(const Real rho, const Real gamma,
                                               const Settings &s, const UnitFactors &u,
                                               const CellInputs &in) {
-    const typename Base::Cell base = Base::MakeCell(rho, gamma, s.base, u, in);
-    return Cell{base, s.ions, s.cool, Base::template ElementAbundance<Z>(base)};
+    Cell c{Base::MakeCell(rho, gamma, s.base, u, in), s.ions, s.cool, {}};
+    SetAbundances(&c, Ladder{});
+    return c;
   }
 
-  //! Ion line cooling [erg s^-1 per H] at T, and its T derivative
+  //! Adds ladder I's ion line cooling at the located T to cool and dcool
+  template <std::size_t I>
+  KOKKOS_INLINE_FUNCTION static void AddIonCooling(const Real *y, const Slot &s,
+                                                   const Real dw, const Real n_e,
+                                                   const Cell &c, Real *cool,
+                                                   Real *dcool) {
+    constexpr int F = FIRST[I];
+    for (int k = 0; k < LadderAt<I>::N_COOL; ++k) {
+      Real ln_l, dln_l_dw;
+      c.cool[I].LnLambda(s, n_e, k, &ln_l, &dln_l_dw);
+      const Real term = n_e*y[F + k]*Kokkos::exp(ln_l);
+      *cool += term;
+      *dcool += term*dln_l_dw*dw;
+    }
+  }
+
+  template <std::size_t... Is>
   KOKKOS_INLINE_FUNCTION static Real IonCooling(const Real *y, const Real T,
-                                                const Cell &c, Real *dcool_dT) {
+                                                const Cell &c, Real *dcool_dT,
+                                                std::index_sequence<Is...>) {
     Real dw = 0.0;
     const Slot s = Base::Grid(c.base).Locate(T, &dw);
     const Real n_e = Base::MakeChainCell(y, c.base).n_e;
     Real cool = 0.0, dcool = 0.0;
-    for (int k = 0; k < N_COOL; ++k) {
-      Real ln_l, dln_l_dw;
-      c.cool.LnLambda(s, n_e, k, &ln_l, &dln_l_dw);
-      const Real term = n_e*y[ILADDER + k]*Kokkos::exp(ln_l);
-      cool += term;
-      dcool += term*dln_l_dw*dw;
-    }
+    (AddIonCooling<Is>(y, s, dw, n_e, c, &cool, &dcool), ...);
     *dcool_dT = dcool;
     return cool;
+  }
+
+  //! Ion line cooling of all ladders [erg s^-1 per H] at T, and its T derivative
+  KOKKOS_INLINE_FUNCTION static Real IonCooling(const Real *y, const Real T,
+                                                const Cell &c, Real *dcool_dT) {
+    return IonCooling(y, T, c, dcool_dT, Ladder{});
   }
 
   using Substep = typename Base::Substep;
@@ -147,20 +235,38 @@ struct IonNetwork {
     return Base::Energy(y, T, c.base);
   }
 
-  //! The core's substep, with the element's neutral atoms from the stored ions
+  //! Ions of ladder I per H
+  template <std::size_t I>
+  KOKKOS_INLINE_FUNCTION static Real LadderIons(const Real *y) {
+    constexpr int F = FIRST[I];
+    Real ions = 0.0;
+    for (int q = 1; q <= LadderAt<I>::NION; ++q) ions += y[F + q - 1];
+    return ions;
+  }
+
+  //! Electrons from ladder I's ions per H
+  template <std::size_t I>
+  KOKKOS_INLINE_FUNCTION static Real IonCharge(const Real *y) {
+    constexpr int F = FIRST[I];
+    Real q_sum = 0.0;
+    for (int q = 1; q <= LadderAt<I>::NION; ++q) q_sum += q*y[F + q - 1];
+    return q_sum;
+  }
+
+  template <std::size_t... Is>
+  KOKKOS_INLINE_FUNCTION static void SetNeutralAtoms(Substep *sub, const Real *y,
+                                                     const Cell &c,
+                                                     std::index_sequence<Is...>) {
+    (Base::template SetNeutralAtom<LadderAt<Is>::ATOMIC_NUMBER>(
+         *sub, c.x_el[Is] - LadderIons<Is>(y)), ...);
+  }
+
+  //! The core's substep, with each element's neutral atoms from its stored ions
   KOKKOS_INLINE_FUNCTION static Substep Prepare(const Real *y, const Real e,
                                                 const Cell &c) {
     Substep sub = Base::Prepare(y, e, c.base);
-    Real ions = 0.0;
-    for (int q = 1; q <= Q; ++q) ions += y[ILADDER + q - 1];
-    Base::template SetNeutralAtom<Z>(sub, c.x_el - ions);
+    SetNeutralAtoms(&sub, y, c, Ladder{});
     return sub;
-  }
-
-  KOKKOS_INLINE_FUNCTION static Real IonCharge(const Real *y) {
-    Real q_sum = 0.0;
-    for (int q = 1; q <= Q; ++q) q_sum += q*y[ILADDER + q - 1];
-    return q_sum;
   }
 
   template <int K>
@@ -169,12 +275,28 @@ struct IonNetwork {
     if constexpr (K < ILADDER) {
       return Base::template Rates<K>(y, e, cl.base, sub);
     } else {
-      return CD{0.0, 0.0};  // the ladder ions follow the ladder in Update<ILADDER>
+      return CD{0.0, 0.0};  // the ladder ions follow their ladder's Update
     }
   }
 
   template <int K>
-  static constexpr bool CUSTOM_UPDATE = (K == IH2 || K == ILADDER);
+  static constexpr int LADDER_OF = ion_detail::LadderOfRow<Ladders...>(Base::NSPEC, K);
+
+  template <int K>
+  static constexpr bool CUSTOM_UPDATE = (K == IH2 || LADDER_OF<K> >= 0);
+
+  //! The stored ions replace the core's own electrons of each element
+  template <std::size_t... Is>
+  KOKKOS_INLINE_FUNCTION static Real ElectronCorrection(const Real *y, const Real *y_n,
+                                                        const Substep &sub,
+                                                        const Cell &cl,
+                                                        std::index_sequence<Is...>) {
+    Real dq = 0.0;
+    ((dq += IonCharge<Is>(y_n) -
+            Base::template CoreElectronsOf<LadderAt<Is>::ATOMIC_NUMBER>(y, sub,
+                                                                        cl.base)), ...);
+    return dq;
+  }
 
   template <int K>
   KOKKOS_INLINE_FUNCTION static void Update(Real *y, const Real *y_n, const Real e,
@@ -182,13 +304,14 @@ struct IonNetwork {
                                             const Real h) {
     if constexpr (K == IH2) {
       Base::template Update<IH2>(y, y_n, e, cl.base, sub, h);
-      // the stored ions replace the core's own electrons of this element
-      y[IE] += IonCharge(y_n) - Base::template CoreElectronsOf<Z>(y, sub, cl.base);
+      y[IE] += ElectronCorrection(y, y_n, sub, cl, Ladder{});
     } else {
-      static_assert(K == ILADDER, "IonNetwork's custom updates: core block, ladder");
+      constexpr int I = LADDER_OF<K>;
+      static_assert(I >= 0, "IonNetwork's custom updates: core block, ladders");
+      constexpr int Q = LadderAt<I>::NION;  // top tracked charge
       constexpr int N = Q + 1;
       ions::IonCoefficients k[N];
-      ions::LookupIon<N>(cl.ions, Base::RateSlot(sub), k);
+      ions::LookupIon<N>(cl.ions[I], Base::RateSlot(sub), k);
       const ions::ChainCell cc = Base::MakeChainCell(y, cl.base);
       const Real xi_ph[N] = {};
       Real up[N], dn[N];
@@ -196,15 +319,16 @@ struct IonNetwork {
       Real xn[N], x[N];
       Real ions_n = 0.0;
       for (int q = 1; q <= Q; ++q) {
-        xn[q] = y_n[ILADDER + q - 1];
+        xn[q] = y_n[K + q - 1];
         ions_n += xn[q];
       }
-      xn[0] = Kokkos::fmax(cl.x_el - ions_n, 0.0);
+      const Real x_el = cl.x_el[I];
+      xn[0] = Kokkos::fmax(x_el - ions_n, 0.0);
       const Real src[N] = {}, loss[N] = {};
-      ions::LadderStep<N>(xn, up, dn, src, loss, h, cl.x_el, x);
-      const Real q_old = IonCharge(y);
-      for (int q = 1; q <= Q; ++q) y[ILADDER + q - 1] = x[q];
-      y[IE] += IonCharge(y) - q_old;
+      ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);
+      const Real q_old = IonCharge<I>(y);
+      for (int q = 1; q <= Q; ++q) y[K + q - 1] = x[q];
+      y[IE] += IonCharge<I>(y) - q_old;
     }
   }
 

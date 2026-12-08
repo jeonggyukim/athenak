@@ -15,6 +15,7 @@
 #include <cstring>
 #include <random>
 #include <string>
+#include <type_traits>
 
 #include "athena.hpp"
 #include "check.hpp"
@@ -42,10 +43,17 @@ typename Net::Settings MakeSettings(const std::string &dir) {
                             chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);
-  st.ions = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
-                                            st.base.table.grid, 8, 2);
-  st.cool = chemistry2::ions::BuildIonCoolingTable(st.base.table.grid,
-                                                   dir + "ion_cooling/", {"o_2", "o_3"});
+  auto ions = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
+                                              st.base.table.grid, 8, 2);
+  auto cool = chemistry2::ions::BuildIonCoolingTable(
+      st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
+  if constexpr (std::is_same_v<Net, Old>) {
+    st.ions = ions;
+    st.cool = cool;
+  } else {
+    st.ions[0] = ions;
+    st.cool[0] = cool;
+  }
   return st;
 }
 }  // namespace

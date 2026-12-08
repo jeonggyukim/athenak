@@ -53,9 +53,9 @@ int main(int argc, char *argv[]) {
   st.base.ci_h = data.ci.Get(1, 1);
   st.base.table = chemistry2::ncr::BuildNCRTable(
       chemistry2::gow17::ROWS_PER_OCTAVE, nullptr, voronov ? &st.base.ci_h : nullptr);
-  st.ions = chemistry2::ions::BuildIonTable(data, st.base.table.grid, 8, 2);
-  st.cool = chemistry2::ions::BuildIonCoolingTable(st.base.table.grid,
-                                                   dir + "ion_cooling/", {"o_2", "o_3"});
+  st.ions[0] = chemistry2::ions::BuildIonTable(data, st.base.table.grid, 8, 2);
+  st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
+      st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
   const Real n_h = 1.0;
   const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
       n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
@@ -82,10 +82,10 @@ int main(int argc, char *argv[]) {
       Net::Update<Net::ILADDER>(y, y_n, e, c, sub, h);
     }
     const Real x_hi = 1.0 - 2.0*y[Net::IH2] - y[Net::IH_PLUS];
-    const Real x_oi = c.x_el - y[3] - y[4];
+    const Real x_o = c.x_el[0], x_oi = x_o - y[3] - y[4];
     std::printf("  log T %.1f: x_H+ %.3e; O I %.3e O II %.3e O III %.3e (per O); H I "
                 "collisional ionization NCR/Voronov %.3f\n", lt, y[Net::IH_PLUS],
-                x_oi/c.x_el, y[3]/c.x_el, y[4]/c.x_el,
+                x_oi/x_o, y[3]/x_o, y[4]/x_o,
                 chemistry2::ncr::CollIonHI(T)/data.ci.Rate(1, 1, T));
     const double lock = (data.ct.CtIon(8, 8, T)/data.ct.CtRec(8, 7, T))*
                         y[Net::IH_PLUS]/x_hi;
