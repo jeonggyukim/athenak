@@ -18,6 +18,8 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -50,22 +52,25 @@ struct IonNetwork {
   static constexpr bool TABULATED = Base::TABULATED;
   static_assert(TABULATED, "ion tables live on the core's rate-table grid");
 
-  static constexpr int I0 = Base::NSPEC;  // row of El+
   static constexpr int NSPEC = Base::NSPEC + Q;
+  enum : int {IH2 = Base::IH2, IH_PLUS = Base::IH_PLUS, IE = Base::IE,
+              ILADDER = Base::NSPEC};  // ILADDER: row of El+
   static constexpr std::array<SpeciesRow, NSPEC> rows = [] {
     std::array<SpeciesRow, NSPEC> r = {};
     for (int i = 0; i < Base::NSPEC; ++i) r[i] = Base::rows[i];
-    for (int q = 1; q <= Q; ++q) r[I0 + q - 1] = L::Row(q);
+    for (int q = 1; q <= Q; ++q) r[ILADDER + q - 1] = L::Row(q);
     return r;
   }();
-  static constexpr bool STORES_ELECTRONS = true;
+  static constexpr bool STORES_ELECTRONS = Base::STORES_ELECTRONS;
   static constexpr int ROW_EL = Base::IE;
-  static constexpr int HYDROGEN_REMAINDER_CHARGE = 0;
-  enum : int {IH2 = Base::IH2, IH_PLUS = Base::IH_PLUS, IE = Base::IE, IO1 = I0};
-  using UpdateOrder = std::integer_sequence<int, IH2, IO1>;  // core block, then ladder
-  using StepLimitingSpecies = std::integer_sequence<int>;
-  static constexpr bool MAX_STEP = true;
-  static constexpr bool EDOT_DERIVATIVE = true;
+  static constexpr int HYDROGEN_REMAINDER_CHARGE = Base::HYDROGEN_REMAINDER_CHARGE;
+  static_assert(std::is_same_v<typename Base::UpdateOrder,
+                               std::integer_sequence<int, Base::IH2>>,
+                "the core's update order must be its one custom H2/H+ block");
+  using UpdateOrder = std::integer_sequence<int, IH2, ILADDER>;  // core, then ladder
+  using StepLimitingSpecies = typename Base::StepLimitingSpecies;
+  static constexpr bool MAX_STEP = Base::MAX_STEP;
+  static constexpr bool EDOT_DERIVATIVE = Base::EDOT_DERIVATIVE;
 
   static constexpr int N_COOL = L::N_COOL;
 
@@ -85,7 +90,7 @@ struct IonNetwork {
     s.ions = ions::BuildIonTable(ions::IonRateData(dir), s.base.table.grid, Z, Q);
     std::vector<std::string> names;
     for (int k = 0; k < N_COOL; ++k) {
-      names.push_back(std::string(L::FILE) + "_" + std::to_string(k + 2));
+      names.push_back(std::string(L::FILE_STEM) + "_" + std::to_string(k + 2));
     }
     s.cool = ions::BuildIonCoolingTable(s.base.table.grid, dir + "ion_cooling/", names);
     return s;
@@ -116,7 +121,7 @@ struct IonNetwork {
     for (int k = 0; k < N_COOL; ++k) {
       Real ln_l, dln_l_dw;
       c.cool.LnLambda(s, n_e, k, &ln_l, &dln_l_dw);
-      const Real term = n_e*y[I0 + k]*Kokkos::exp(ln_l);
+      const Real term = n_e*y[ILADDER + k]*Kokkos::exp(ln_l);
       cool += term;
       dcool += term*dln_l_dw*dw;
     }
@@ -140,29 +145,29 @@ struct IonNetwork {
                                                 const Cell &c) {
     Substep sub = Base::Prepare(y, e, c.base);
     Real ions = 0.0;
-    for (int q = 1; q <= Q; ++q) ions += y[I0 + q - 1];
+    for (int q = 1; q <= Q; ++q) ions += y[ILADDER + q - 1];
     Base::template SetNeutralAtom<Z>(sub, c.x_el - ions);
     return sub;
   }
 
   KOKKOS_INLINE_FUNCTION static Real IonCharge(const Real *y) {
     Real q_sum = 0.0;
-    for (int q = 1; q <= Q; ++q) q_sum += q*y[I0 + q - 1];
+    for (int q = 1; q <= Q; ++q) q_sum += q*y[ILADDER + q - 1];
     return q_sum;
   }
 
   template <int K>
   KOKKOS_INLINE_FUNCTION static CD Rates(const Real *y, Real e, const Cell &cl,
                                          const Substep &sub) {
-    if constexpr (K < I0) {
+    if constexpr (K < ILADDER) {
       return Base::template Rates<K>(y, e, cl.base, sub);
     } else {
-      return CD{0.0, 0.0};  // the ladder ions follow the ladder in Update<IO1>
+      return CD{0.0, 0.0};  // the ladder ions follow the ladder in Update<ILADDER>
     }
   }
 
   template <int K>
-  static constexpr bool CUSTOM_UPDATE = (K == IH2 || K == IO1);
+  static constexpr bool CUSTOM_UPDATE = (K == IH2 || K == ILADDER);
 
   template <int K>
   KOKKOS_INLINE_FUNCTION static void Update(Real *y, const Real *y_n, const Real e,
@@ -173,7 +178,7 @@ struct IonNetwork {
       // the stored ions replace the core's own electrons of this element
       y[IE] += IonCharge(y_n) - Base::template CoreElectronsOf<Z>(y, sub, cl.base);
     } else {
-      static_assert(K == IO1, "IonNetwork's custom updates: core block, ladder");
+      static_assert(K == ILADDER, "IonNetwork's custom updates: core block, ladder");
       constexpr int N = Q + 1;
       ions::IonCoefficients k[N];
       ions::LookupIon<N>(cl.ions, sub.slot, k);
@@ -186,14 +191,14 @@ struct IonNetwork {
       Real xn[N], x[N];
       Real ions_n = 0.0;
       for (int q = 1; q <= Q; ++q) {
-        xn[q] = y_n[I0 + q - 1];
+        xn[q] = y_n[ILADDER + q - 1];
         ions_n += xn[q];
       }
       xn[0] = Kokkos::fmax(cl.x_el - ions_n, 0.0);
       const Real src[N] = {}, loss[N] = {};
       ions::LadderStep<N>(xn, up, dn, src, loss, h, cl.x_el, x);
       const Real q_old = IonCharge(y);
-      for (int q = 1; q <= Q; ++q) y[I0 + q - 1] = x[q];
+      for (int q = 1; q <= Q; ++q) y[ILADDER + q - 1] = x[q];
       y[IE] += IonCharge(y) - q_old;
     }
   }

@@ -41,9 +41,12 @@ int main(int argc, char *argv[]) {
   for (int n = 0; n < chemistry2::NCRTabulated::NSPEC; ++n) {
     rows = rows && Net::rows[n].name == chemistry2::NCRTabulated::rows[n].name;
   }
-  rows = rows && Net::rows[Net::I0].name == "O+" && Net::rows[Net::I0].charge == 1 &&
-         Net::rows[Net::I0].comp[chemistry2::ELEM_O] == 1 &&
-         Net::rows[Net::I0 + 1].name == "O++" && Net::rows[Net::I0 + 1].charge == 2;
+  constexpr int I = Net::ILADDER;
+  rows = rows && Net::rows[I].name == "O+" && Net::rows[I].charge == 1 &&
+         Net::rows[I].comp[chemistry2::ELEM_O] == 1 &&
+         Net::rows[I + 1].name == "O++" && Net::rows[I + 1].charge == 2;
+  static_assert(chemistry2::ions::Ladder<8, 3>::FILE_STEM == "o" &&
+                chemistry2::ions::Ladder<8, 3>::N_COOL == 2);
   report.Expect(rows, "core rows first, then O+ and O++");
   return report.ExitCode();
 }

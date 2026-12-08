@@ -78,7 +78,7 @@ int main(int argc, char *argv[]) {
       Real y_n[Net::NSPEC];
       for (int k = 0; k < Net::NSPEC; ++k) y_n[k] = y[k];
       Net::Update<Net::IH2>(y, y_n, e, c, sub, h);
-      Net::Update<Net::IO1>(y, y_n, e, c, sub, h);
+      Net::Update<Net::ILADDER>(y, y_n, e, c, sub, h);
     }
     const Real x_hi = 1.0 - 2.0*y[Net::IH2] - y[Net::IH_PLUS];
     const Real x_oi = c.x_el - y[3] - y[4];
