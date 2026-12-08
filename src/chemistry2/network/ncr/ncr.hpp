@@ -27,6 +27,7 @@
 #include "athena.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
+#include "chemistry2/ions/ion_ladder.hpp"
 #include "chemistry2/network/ncr/ncr_rates.hpp"
 #include "chemistry2/network/ncr/ncr_table.hpp"
 #include "chemistry2/network/network_config.hpp"
@@ -346,6 +347,34 @@ struct NCRNetwork {
                                                      const Cell &c) {
     static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
     return y[IH_PLUS]*ElementAbundance<Z>(c);
+  }
+
+  //! Rate-table temperature grid, on which the ladder's ion tables are built
+  static const RowGrid &Grid(const Settings &s) { return s.table.grid; }
+  KOKKOS_INLINE_FUNCTION static const RowGrid &Grid(const Cell &c) {
+    return c.s.table.grid;
+  }
+
+  //! Bracket of this substep's T in the rate table
+  KOKKOS_INLINE_FUNCTION static Slot RateSlot(const Substep &sub) { return sub.slot; }
+
+  //! Converts a cooling rate [erg s^-1 per H] to d(e)/dt in code units
+  KOKKOS_INLINE_FUNCTION static Real EnergyFactor(const Cell &c) {
+    return c.u_time*c.n_h*c.inv_u_energy;
+  }
+
+  //! T [K] (floored at 1 K) and dT/de at fixed composition
+  KOKKOS_INLINE_FUNCTION static Real TemperatureWithDerivative(
+      const Real *y, const Real e, const Cell &c, const Substep &, Real *dT_de) {
+    *dT_de = c.u_energy*c.inv_n_h/Thermo::CvCold(y[IH2], c.s.x_he, y[IE], c.gamma);
+    return Kokkos::fmax(e*(*dT_de), 1.0);
+  }
+
+  //! Collision partners of the ladder from the current y: n_H, n_e, x_H+, x_H I
+  KOKKOS_INLINE_FUNCTION static ions::ChainCell MakeChainCell(const Real *y,
+                                                              const Cell &c) {
+    const Real x_hi = Kokkos::fmax(1.0 - 2.0*y[IH2] - y[IH_PLUS], ncr::TINY);
+    return ions::ChainCell{c.n_h, y[IE]*c.n_h, y[IH_PLUS], x_hi, c.u_time};
   }
 
   //! Drop NCR's own cooling of element Z (the nebular fit holds the O II, O III lines)

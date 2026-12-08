@@ -19,6 +19,7 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/ion_network.hpp"
+#include "chemistry2/network/ncr/ncr.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
 #include "abundances.hpp"
 

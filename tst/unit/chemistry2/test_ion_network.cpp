@@ -13,6 +13,7 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/ion_network.hpp"
+#include "chemistry2/network/ncr/ncr.hpp"
 
 namespace {
 using chemistry2::ions::IonName;

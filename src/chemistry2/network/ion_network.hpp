@@ -13,7 +13,10 @@
 //!        update order, with collisional ionization, recombination and charge transfer
 //!        with H and H+ at the substep's T, n_e, x_H+ and x_H I. The core hooks
 //!        ElementAbundance, SetNeutralAtom, CoreElectronsOf and RemoveCoolingOf hand
-//!        the element over to the ladder. One ladder, NCR core, no higher ions yet.
+//!        the element over to the ladder; Grid, RateSlot, EnergyFactor,
+//!        TemperatureWithDerivative and MakeChainCell give the ladder the core's
+//!        rate-table grid, units, temperature and collision partners. One ladder, NCR
+//!        core, no higher ions yet.
 
 #include <array>
 #include <string>
@@ -28,8 +31,12 @@
 #include "chemistry2/ions/ion_ladder.hpp"
 #include "chemistry2/ions/ion_table.hpp"
 #include "chemistry2/ions/ladder.hpp"
-#include "chemistry2/network/ncr/ncr.hpp"
+#include "chemistry2/inputs/cell_inputs.hpp"
+#include "chemistry2/network/network_config.hpp"
+#include "chemistry2/network/species_table.hpp"
+#include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
+#include "chemistry2/util/row_table.hpp"
 
 namespace chemistry2 {
 
@@ -87,12 +94,12 @@ struct IonNetwork {
     if (pin->GetOrAddString(b, "network", "") != std::string(NAME)) return s;
     const std::string dir = pin->GetOrAddString(b, "ion_data_dir",
                                                 DataPath("inputs/chemistry2/ions/"));
-    s.ions = ions::BuildIonTable(ions::IonRateData(dir), s.base.table.grid, Z, Q);
+    s.ions = ions::BuildIonTable(ions::IonRateData(dir), Base::Grid(s.base), Z, Q);
     std::vector<std::string> names;
     for (int k = 0; k < N_COOL; ++k) {
       names.push_back(std::string(L::FILE_STEM) + "_" + std::to_string(k + 2));
     }
-    s.cool = ions::BuildIonCoolingTable(s.base.table.grid, dir + "ion_cooling/", names);
+    s.cool = ions::BuildIonCoolingTable(Base::Grid(s.base), dir + "ion_cooling/", names);
     return s;
   }
 
@@ -113,10 +120,9 @@ struct IonNetwork {
   //! Ion line cooling [erg s^-1 per H] at T, and its T derivative
   KOKKOS_INLINE_FUNCTION static Real IonCooling(const Real *y, const Real T,
                                                 const Cell &c, Real *dcool_dT) {
-    const RowGrid &grid = c.base.s.table.grid;
     Real dw = 0.0;
-    const Slot s = grid.Locate(T, &dw);
-    const Real n_e = y[IE]*c.base.n_h;
+    const Slot s = Base::Grid(c.base).Locate(T, &dw);
+    const Real n_e = Base::MakeChainCell(y, c.base).n_e;
     Real cool = 0.0, dcool = 0.0;
     for (int k = 0; k < N_COOL; ++k) {
       Real ln_l, dln_l_dw;
@@ -181,10 +187,8 @@ struct IonNetwork {
       static_assert(K == ILADDER, "IonNetwork's custom updates: core block, ladder");
       constexpr int N = Q + 1;
       ions::IonCoefficients k[N];
-      ions::LookupIon<N>(cl.ions, sub.slot, k);
-      const Real x_hi = Kokkos::fmax(1.0 - 2.0*y[IH2] - y[IH_PLUS], ncr::TINY);
-      const ions::ChainCell cc{cl.base.n_h, y[IE]*cl.base.n_h, y[IH_PLUS], x_hi,
-                               cl.base.u_time};
+      ions::LookupIon<N>(cl.ions, Base::RateSlot(sub), k);
+      const ions::ChainCell cc = Base::MakeChainCell(y, cl.base);
       const Real xi_ph[N] = {};
       Real up[N], dn[N];
       ions::ChainRates<N, false>(k, xi_ph, 0.0, false, false, 0.0, cc, up, dn);
@@ -212,7 +216,7 @@ struct IonNetwork {
                                           const Substep &sub) {
     const Real T = Kokkos::fmax(Temperature(y, e, c), 1.0);
     Real dcool_dT;
-    const Real fac = c.base.u_time*c.base.n_h*c.base.inv_u_energy;
+    const Real fac = Base::EnergyFactor(c.base);
     return Base::Edot(y, e, c.base, sub) - fac*IonCooling(y, T, c, &dcool_dT);
   }
 
@@ -221,12 +225,11 @@ struct IonNetwork {
                                                         const Substep &sub,
                                                         Real *dedot_de) {
     const Real edot = Base::EdotWithDerivative(y, e, c.base, sub, dedot_de);
-    const Real dT_de = c.base.u_energy*c.base.inv_n_h/
-                       Thermo::CvCold(y[IH2], c.base.s.x_he, y[IE], c.base.gamma);
-    const Real T = Kokkos::fmax(e*dT_de, 1.0);
+    Real dT_de;
+    const Real T = Base::TemperatureWithDerivative(y, e, c.base, sub, &dT_de);
     Real dcool_dT;
     const Real cool = IonCooling(y, T, c, &dcool_dT);
-    const Real fac = c.base.u_time*c.base.n_h*c.base.inv_u_energy;
+    const Real fac = Base::EnergyFactor(c.base);
     *dedot_de -= fac*dcool_dT*dT_de;
     return edot - fac*cool;
   }
