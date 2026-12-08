@@ -334,27 +334,39 @@ struct NCRNetwork {
     return w.v;
   }
 
+  //! Element Z may carry an ion ladder on NCR: not H or He (core species) and not C
+  //! (NCR's C+ closure would need the adoption path)
+  template <int Z>
+  static constexpr bool LADDER_ELEMENT =
+      Z != 1 && Z != 2 && Z != 6 && ElementOfZ(Z) != NELEM;
+
   //! Gas-phase abundance of element Z per H
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real ElementAbundance(const Cell &c) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    return ncr::X_O_STD*c.s.zg;
+    static_assert(LADDER_ELEMENT<Z>, "NCR takes no ion ladder for this element");
+    return XCold(ElementOfZ(Z))*c.s.zg;
   }
 
-  //! Neutral atoms of Z from the part not in the ladder's ions (CO removed, floored)
+  //! Neutral atoms of Z from the part not in the ladder's ions: O feeds NCR's CO
+  //! (CO removed, floored); NCR's chemistry reads no other neutral metal
   template <int Z>
   KOKKOS_INLINE_FUNCTION static void SetNeutralAtom(Substep &sub,
                                                     const Real x_not_ionized) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    sub.x_oi = Kokkos::fmax(x_not_ionized - sub.x_co, ncr::TINY);
+    static_assert(LADDER_ELEMENT<Z>, "NCR takes no ion ladder for this element");
+    if constexpr (Z == 8) sub.x_oi = Kokkos::fmax(x_not_ionized - sub.x_co, ncr::TINY);
   }
 
-  //! Electrons NCR assigns to element Z (O+ following H+), which the ladder replaces
+  //! Electrons NCR assigns to element Z, which the ladder replaces: O+ following H+
+  //! for O, none for the other elements
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real CoreElectronsOf(const Real *y, const Substep &,
                                                      const Cell &c) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    return y[IH_PLUS]*ElementAbundance<Z>(c);
+    static_assert(LADDER_ELEMENT<Z>, "NCR takes no ion ladder for this element");
+    if constexpr (Z == 8) {
+      return y[IH_PLUS]*ElementAbundance<Z>(c);
+    } else {
+      return 0.0;
+    }
   }
 
   //! Rate-table temperature grid, on which the ladder's ion tables are built
@@ -398,8 +410,10 @@ struct NCRNetwork {
   //! Drop NCR's own cooling of element Z (the nebular fit holds the O II, O III lines)
   template <int Z>
   static void RemoveCoolingOf(Settings &s) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    s.nebular = false;
+    static_assert(LADDER_ELEMENT<Z>, "NCR takes no ion ladder for this element");
+    // the nebular fit is the total metal-line cooling of photoionized gas, mostly O
+    // lines; it stays on for the other elements, whose share it then counts twice
+    if constexpr (Z == 8) s.nebular = false;
   }
 
   //! Everything a substep needs at the current state: T, H I, the T-only coefficients,

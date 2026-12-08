@@ -32,9 +32,9 @@ struct ElementInfo {
 
 inline constexpr ElementInfo LADDER_ELEMENTS[] = {
     {2, ELEM_HE, "He", "he", 0},  {6, ELEM_C, "C", "c", 0},
-    {7, ELEM_N, "N", "n", 0},     {8, ELEM_O, "O", "o", 2},
-    {10, ELEM_NE, "Ne", "ne", 0}, {12, ELEM_MG, "Mg", "mg", 0},
-    {14, ELEM_SI, "Si", "si", 0}, {16, ELEM_S, "S", "s", 0},
+    {7, ELEM_N, "N", "n", 2},     {8, ELEM_O, "O", "o", 2},
+    {10, ELEM_NE, "Ne", "ne", 2}, {12, ELEM_MG, "Mg", "mg", 0},
+    {14, ELEM_SI, "Si", "si", 0}, {16, ELEM_S, "S", "s", 3},
     {26, ELEM_FE, "Fe", "fe", 0}};
 
 constexpr ElementInfo ElementOf(const int z) {
