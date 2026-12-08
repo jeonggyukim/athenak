@@ -8,11 +8,14 @@
 //!        fixed T (species updates only), n_H 1 cm^-3, no radiation, no grains, run to
 //!        equilibrium in hot gas: each element's tracked stages and El_high against
 //!        CHIANTI v11 CIE at log T 4.75-7, and the sulfur and nitrogen charge against
-//!        the CHIANTI mean charge. Values in parentheses are CHIANTI's.
+//!        the CHIANTI mean charge. Values in parentheses are CHIANTI's. In warm gas
+//!        (1.5e4 K, below temp_hot0) the electrons of NCR,N3,O3,S4 exceed those of
+//!        NCR,O3 by the N and S ion charge.
 
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "athena.hpp"
@@ -28,12 +31,35 @@ using test_abund::X_HE;
 namespace ci = chemistry2::ions;
 using Net = chemistry2::IonNetwork<chemistry2::NCRTabulated, ci::Ladder<7, 3>,
                                    ci::Ladder<8, 3>, ci::Ladder<16, 4>>;
+using One = chemistry2::IonNetwork<chemistry2::NCRTabulated, ci::Ladder<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
-template <std::size_t I>
-void SetTable(Net::Settings *st, const ci::IonRateData &data, const std::string &dir) {
-  using L = Net::LadderAt<I>;
-  st->ions[I] = Net::LadderTable<I>(data, st->base.table.grid, dir + "../cie/chianti_v11/");
+template <class M, std::size_t... Is>
+void UpdateLadders(Real *y, const Real *y_n, const Real e, const typename M::Cell &c,
+                   const typename M::Substep &sub, const Real h,
+                   std::index_sequence<Is...>) {
+  (M::template Update<M::FIRST[Is]>(y, y_n, e, c, sub, h), ...);
+}
+
+// species updates alone at fixed T for 2000 substeps of at most 0.1 code time
+template <class M>
+void Equilibrate(Real *y, const typename M::Cell &c, const Real T) {
+  const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
+  for (int step = 0; step < 2000; ++step) {
+    const Real e = chemistry2::Thermo::CvCold(y[M::IH2], X_HE, y[M::IE], GAMMA)*T/U_ENERGY;
+    const typename M::Substep sub = M::Prepare(y, e, c);
+    const Real h = Kokkos::fmin(0.1, M::MaxStep(si.dt_sub_frac, y, e, c, sub));
+    Real y_n[M::NSPEC];
+    for (int k = 0; k < M::NSPEC; ++k) y_n[k] = y[k];
+    M::template Update<M::IH2>(y, y_n, e, c, sub, h);
+    UpdateLadders<M>(y, y_n, e, c, sub, h, std::make_index_sequence<M::NL>{});
+  }
+}
+
+template <class N, std::size_t I>
+void SetTable(typename N::Settings *st, const ci::IonRateData &data, const std::string &dir) {
+  using L = typename N::template LadderAt<I>;
+  st->ions[I] = N::template LadderTable<I>(data, st->base.table.grid, dir + "../cie/chianti_v11/");
   std::vector<std::string> names;
   for (int k = 0; k < L::N_COOL; ++k) {
     names.push_back(std::string(L::FILE_STEM) + "_" + std::to_string(k + 2));
@@ -57,9 +83,9 @@ int main(int argc, char *argv[]) {
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);
   chemistry2::NCRTabulated::RemoveCoolingOf<16>(st.base);
   const ci::IonRateData data(dir);
-  SetTable<0>(&st, data, dir);
-  SetTable<1>(&st, data, dir);
-  SetTable<2>(&st, data, dir);
+  SetTable<Net, 0>(&st, data, dir);
+  SetTable<Net, 1>(&st, data, dir);
+  SetTable<Net, 2>(&st, data, dir);
   const Real n_h = 1.0;
   const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
       n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
@@ -124,5 +150,28 @@ int main(int argc, char *argv[]) {
                     "N, O, S stages within 0.15 of CHIANTI CIE at log T 4.75-7");
   report.ExpectNear(worst_q, 0.0, 0.0, 0.2,
                     "N, O, S charge within 0.2 of CHIANTI CIE at log T 4.75-7");
+  // warm gas: the N and S ions add their charge to NCR's electrons
+  One::Settings s1{st.base, {}, {}};
+  s1.base.nebular = false;
+  SetTable<One, 0>(&s1, data, dir);
+  const One::Cell c1 = One::MakeCell(1.0, GAMMA, s1, uf,
+                                     chemistry2::CellInputs{1.0e-20, 1.0e-30, 0.0});
+  const Real t_warm = 1.5e4;
+  Real y[Net::NSPEC] = {}, y1[One::NSPEC] = {};
+  y[Net::IH2] = y1[One::IH2] = 1e-10;
+  y[Net::IH_PLUS] = y1[One::IH_PLUS] = 0.5;
+  y[Net::IE] = y1[One::IE] = 0.5;
+  Equilibrate<Net>(y, c, t_warm);
+  Equilibrate<One>(y1, c1, t_warm);
+  const Real e = chemistry2::Thermo::CvCold(y[Net::IH2], X_HE, y[Net::IE], GAMMA)*
+                 t_warm/U_ENERGY;
+  const Net::Substep sub = Net::Prepare(y, e, c);
+  const Real q_ns = Net::IonCharge<0>(y, c, sub) + Net::IonCharge<2>(y, c, sub);
+  const Real dxe = y[Net::IE] - y1[One::IE];
+  std::printf("  T 1.5e4 K: x_e %.6e (NCR,O3 %.6e), difference %.4e, N + S charge %.4e, "
+              "x_H+ %.6e (%.6e)\n", y[Net::IE], y1[One::IE], dxe, q_ns, y[Net::IH_PLUS],
+              y1[One::IH_PLUS]);
+  report.ExpectNear(dxe, q_ns, 1.0e-6, 0.0,
+                    "warm gas: extra electrons equal the N and S charge (4e-9 measured)");
   return report.ExitCode();
 }
