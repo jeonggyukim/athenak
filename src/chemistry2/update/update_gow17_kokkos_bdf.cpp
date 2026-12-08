@@ -11,5 +11,6 @@
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-template void Chemistry2::Update<NetworkSolver<GOW17, KokkosBDF>>(Real t, Real dt);
+using GOW17TabulatedBDF = NetworkSolver<GOW17Tabulated, KokkosBDF>;
+template void Chemistry2::Update<GOW17TabulatedBDF>(Real t, Real dt);
 }  // namespace chemistry2

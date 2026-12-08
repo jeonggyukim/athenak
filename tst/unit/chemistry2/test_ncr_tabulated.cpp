@@ -26,7 +26,7 @@ namespace {
 
 using test_abund::X_C;
 using test_abund::X_HE;
-using Tab = chemistry2::NCR;
+using Tab = chemistry2::NCRTabulated;
 using Ana = chemistry2::NCRAnalytic;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 

@@ -49,11 +49,13 @@
 
 namespace chemistry2 {
 
-//! TABLE: temperature-only coefficients from the NCR rate table (the default, "NCR"), or
-//! from the fits ("NCR_analytic", for comparisons with Tigris)
+//! TABLE: temperature-only coefficients from the NCR rate table (<chemistry2>/tabulated
+//! = true, the default), or from the fits (tabulated = false, for comparisons with
+//! Tigris)
 template <bool TABLE>
 struct NCRNetwork {
-  static constexpr std::string_view NAME = TABLE ? "NCR" : "NCR_analytic";
+  static constexpr std::string_view NAME = "NCR";  // <chemistry2>/network
+  static constexpr bool TABULATED = TABLE;
   static constexpr std::array<SpeciesRow, 3> rows = {
       Species("H2").H(2), Species("H+").Charge(1).H(1), Species("e")};
   static constexpr bool STORES_ELECTRONS = true;
@@ -701,7 +703,7 @@ struct NCRNetwork {
   KOKKOS_INLINE_FUNCTION static void Closures(Real *, const Real *, const Cell &) {}
 };
 
-using NCR = NCRNetwork<true>;
+using NCRTabulated = NCRNetwork<true>;
 using NCRAnalytic = NCRNetwork<false>;
 
 }  // namespace chemistry2

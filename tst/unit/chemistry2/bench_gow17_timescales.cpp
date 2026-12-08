@@ -32,7 +32,7 @@
 
 namespace g = chemistry2::gow17;
 namespace {
-using Net = chemistry2::GOW17;
+using Net = chemistry2::GOW17Tabulated;
 using Solver = chemistry2::SemiImplicit<Net>;
 constexpr int NSPEC = Net::NSPEC;
 

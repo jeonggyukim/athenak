@@ -57,18 +57,18 @@ KOKKOS_INLINE_FUNCTION Real VelocityGradient(const DvceArray5D<Real> &w0, int m,
 // the settings of chemical network Network among those read from <chemistry2>
 template <class Network>
 const typename Network::Settings &SettingsOf(const NetworkSettings &s) {
-  if constexpr (std::is_same_v<Network,H2>) {
+  if constexpr (std::is_same_v<Network, H2>) {
     return s.h2;
-  } else if constexpr (std::is_same_v<Network,GOW17>) {
-    return s.gow17;
-  } else if constexpr (std::is_same_v<Network,GOW17Analytic>) {
+  } else if constexpr (std::is_same_v<Network, GOW17Tabulated>) {
+    return s.gow17_tabulated;
+  } else if constexpr (std::is_same_v<Network, GOW17Analytic>) {
     return s.gow17_analytic;
-  } else if constexpr (std::is_same_v<Network,NCR>) {
-    return s.ncr;
-  } else if constexpr (std::is_same_v<Network,NCRAnalytic>) {
+  } else if constexpr (std::is_same_v<Network, NCRTabulated>) {
+    return s.ncr_tabulated;
+  } else if constexpr (std::is_same_v<Network, NCRAnalytic>) {
     return s.ncr_analytic;
   } else {
-    static_assert(std::is_same_v<Network,NCROxygen<2>>,
+    static_assert(std::is_same_v<Network, NCROxygen<2>>,
                   "add the network's settings to SettingsOf");
     return s.ncr_oxygen;
   }

@@ -27,7 +27,7 @@ using test_abund::X_C;
 using test_abund::X_HE;
 using test_abund::X_O;
 using test_abund::X_SI;
-using Tab = chemistry2::GOW17;
+using Tab = chemistry2::GOW17Tabulated;
 using Ana = chemistry2::GOW17Analytic;
 constexpr int NSPEC = Tab::NSPEC;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;

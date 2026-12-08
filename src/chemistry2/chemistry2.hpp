@@ -45,9 +45,9 @@ struct EquilibriumStats {
 //! Settings of every registered network, read once; only the active one is used
 struct NetworkSettings {
   H2::Settings h2;
-  GOW17::Settings gow17;
+  GOW17Tabulated::Settings gow17_tabulated;
   GOW17Analytic::Settings gow17_analytic;
-  NCR::Settings ncr;
+  NCRTabulated::Settings ncr_tabulated;
   NCRAnalytic::Settings ncr_analytic;
   NCROxygen<2>::Settings ncr_oxygen;
 };

@@ -45,11 +45,13 @@
 
 namespace chemistry2 {
 
-//! TABLE: temperature-only coefficients from the rate table (the default, "GOW17"), or
-//! from the analytic fits ("GOW17_analytic", for comparisons with src/chemistry)
+//! TABLE: temperature-only coefficients from the rate table (<chemistry2>/tabulated =
+//! true, the default), or from the analytic fits (tabulated = false, for comparisons
+//! with src/chemistry)
 template <bool TABLE>
 struct GOW17Network {
-  static constexpr std::string_view NAME = TABLE ? "GOW17" : "GOW17_analytic";
+  static constexpr std::string_view NAME = "GOW17";  // <chemistry2>/network
+  static constexpr bool TABULATED = TABLE;
   static constexpr std::array<SpeciesRow, 12> rows = {
       Species("He+").Charge(1).He(1),
       Species("OHx").H(1).O(1),
@@ -740,7 +742,7 @@ struct GOW17Network {
   KOKKOS_INLINE_FUNCTION static void Closures(Real *, const Real *, const Cell &) {}
 };
 
-using GOW17 = GOW17Network<true>;
+using GOW17Tabulated = GOW17Network<true>;
 using GOW17Analytic = GOW17Network<false>;
 
 }  // namespace chemistry2

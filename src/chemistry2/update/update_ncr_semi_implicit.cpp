@@ -11,7 +11,7 @@
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-using NCRSemi = NetworkSolver<NCR, SemiImplicit>;
+using NCRSemi = NetworkSolver<NCRTabulated, SemiImplicit>;
 using NCRAnalyticSemi = NetworkSolver<NCRAnalytic, SemiImplicit>;
 template void Chemistry2::Update<NCRSemi>(Real t, Real dt);
 template EquilibriumStats Chemistry2::EquilibrateCells<NCRSemi>(

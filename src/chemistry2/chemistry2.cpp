@@ -33,10 +33,12 @@ namespace {
 
 int ReadNetworkSolver(ParameterInput *pin) {
   const std::string net = pin->GetString("chemistry2", "network");
+  const bool tabulated = pin->GetOrAddBoolean("chemistry2", "tabulated", true);
   const std::string solver = pin->GetString("chemistry2", "ode_solver");
-  const int idx = FindNetworkSolver(net, solver);
+  const int idx = FindNetworkSolver(net, tabulated, solver);
   if (idx < 0) {
-    Fatal("<chemistry2> network = " + net + ", ode_solver = " + solver +
+    Fatal("<chemistry2> network = " + net + ", tabulated = " +
+          (tabulated ? "true" : "false") + ", ode_solver = " + solver +
           " is not built; available: " + List());
   }
   return idx;
@@ -68,9 +70,9 @@ Chemistry2::Chemistry2(MeshBlockPack *ppack, ParameterInput *pin)
       semi_implicit_(SemiImplicitSettings::Read(pin, "chemistry2")),
       kokkos_bdf_(KokkosBDFSettings::Read(pin, "chemistry2")),
       networks_{H2::ReadSettings(pin, "chemistry2"),
-                GOW17::ReadSettings(pin, "chemistry2"),
+                GOW17Tabulated::ReadSettings(pin, "chemistry2"),
                 GOW17Analytic::ReadSettings(pin, "chemistry2"),
-                NCR::ReadSettings(pin, "chemistry2"),
+                NCRTabulated::ReadSettings(pin, "chemistry2"),
                 NCRAnalytic::ReadSettings(pin, "chemistry2"),
                 NCROxygen<2>::ReadSettings(pin, "chemistry2")},
       inputs_(InputSource::Read(pin, "chemistry2")) {

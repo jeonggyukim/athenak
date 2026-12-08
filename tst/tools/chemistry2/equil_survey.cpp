@@ -8,8 +8,8 @@
 //!        n_H, Z_g, Z_d, chi (FUV), xi_CR and T, one cell per grid point, no mesh.
 //!
 //!   Usage: chemistry2_equil_survey -i <athinput> [block/key=value ...]. The
-//!   <chemistry2> block sets the network as in a run (network = NCR or NCR_analytic);
-//!   <problem> sets the grid. An axis is "min max points" in log10: log_nH, log_Zg,
+//!   <chemistry2> block sets the network as in a run (network = NCR, tabulated = true
+//!   or false); <problem> sets the grid. An axis is "min max points" in log10: log_nH, log_Zg,
 //!   log_Zd ("tied": Z_d = Z_g), log_chi, log_xi ("tied": xi = xi_per_chi chi), log_T
 //!   (the fixed T, or the start T of a full solve). mode = full (chemistry and T) or
 //!   fixed_t (chemistry at fixed T). Output: a text table, one row per grid point.
@@ -198,9 +198,12 @@ int main(int argc, char *argv[]) {
   pin.ModifyFromCmdline(argc, argv);
   const Grid g(&pin);
   const std::string net = pin.GetString("chemistry2", "network");
-  if (net == chemistry2::NCR::NAME) return Survey<chemistry2::NCR>(&pin, g);
-  if (net == chemistry2::NCRAnalytic::NAME) return Survey<chemistry2::NCRAnalytic>(&pin, g);
-  std::cout << "### FATAL ERROR: <chemistry2>/network must be NCR or NCR_analytic, not "
-            << net << std::endl;
+  const bool tabulated = pin.GetOrAddBoolean("chemistry2", "tabulated", true);
+  if (net == chemistry2::NCRTabulated::NAME) {
+    return tabulated ? Survey<chemistry2::NCRTabulated>(&pin, g)
+                     : Survey<chemistry2::NCRAnalytic>(&pin, g);
+  }
+  std::cout << "### FATAL ERROR: <chemistry2>/network must be NCR, not " << net
+            << std::endl;
   return 1;
 }

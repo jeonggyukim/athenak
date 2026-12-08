@@ -20,28 +20,35 @@ int main(int argc, char *argv[]) {
   unit::Report report;
 
   // network-solver table
-  report.Expect(chemistry2::FindNetworkSolver("H2", "semi_implicit") == 0,
-                "Find H2 + semi_implicit");
-  report.Expect(chemistry2::FindNetworkSolver("H2", "kokkos_BDF") == -1,
-                "unknown solver gives -1");
-  report.Expect(chemistry2::FindNetworkSolver("GOW17", "semi_implicit") == 1,
-                "Find GOW17 + semi_implicit");
-  report.Expect(chemistry2::FindNetworkSolver("NCR", "semi_implicit") == 4,
-                "Find NCR + semi_implicit");
-  report.Expect(chemistry2::FindNetworkSolver("NL99", "semi_implicit") == -1,
-                "unknown network gives -1");
-  report.Expect(chemistry2::FindNetworkSolver("h2", "semi_implicit") == -1,
-                "names are case-sensitive");
-  report.Expect(chemistry2::FindNetworkSolver("GOW17_analytic", "semi_implicit") == 2,
-                "Find GOW17_analytic + semi_implicit");
-  report.Expect(chemistry2::FindNetworkSolver("GOW17", "kokkos_BDF") == 3,
-                "Find GOW17 + kokkos_BDF");
-  report.Expect(chemistry2::FindNetworkSolver("NCR_analytic", "semi_implicit") == 5,
-                "Find NCR_analytic + semi_implicit");
-  report.Expect(chemistry2::List() == "H2 + semi_implicit, GOW17 + semi_implicit, "
-                                      "GOW17_analytic + semi_implicit, "
-                                      "GOW17 + kokkos_BDF, NCR + semi_implicit, "
-                                      "NCR_analytic + semi_implicit, "
+  const auto find = [](const char *net, bool tabulated, const char *solver) {
+    return chemistry2::FindNetworkSolver(net, tabulated, solver);
+  };
+  report.Expect(find("H2", true, "semi_implicit") == 0, "Find H2 + semi_implicit");
+  report.Expect(find("H2", true, "kokkos_BDF") == -1, "unknown solver gives -1");
+  report.Expect(find("H2", false, "semi_implicit") == -1,
+                "H2 has no tabulated = false version");
+  report.Expect(find("GOW17", true, "semi_implicit") == 1,
+                "Find GOW17, tabulated + semi_implicit");
+  report.Expect(find("GOW17", false, "semi_implicit") == 2,
+                "Find GOW17, fits + semi_implicit");
+  report.Expect(find("GOW17", true, "kokkos_BDF") == 3,
+                "Find GOW17, tabulated + kokkos_BDF");
+  report.Expect(find("GOW17", false, "kokkos_BDF") == -1,
+                "GOW17 fits + kokkos_BDF is not built");
+  report.Expect(find("NCR", true, "semi_implicit") == 4,
+                "Find NCR, tabulated + semi_implicit");
+  report.Expect(find("NCR", false, "semi_implicit") == 5,
+                "Find NCR, fits + semi_implicit");
+  report.Expect(find("NCR_oxygen", true, "semi_implicit") == 6,
+                "Find NCR_oxygen + semi_implicit");
+  report.Expect(find("NL99", true, "semi_implicit") == -1, "unknown network gives -1");
+  report.Expect(find("h2", true, "semi_implicit") == -1, "names are case-sensitive");
+  report.Expect(chemistry2::List() == "H2 + semi_implicit, "
+                                      "GOW17 + semi_implicit, "
+                                      "GOW17 (tabulated = false) + semi_implicit, "
+                                      "GOW17 + kokkos_BDF, "
+                                      "NCR + semi_implicit, "
+                                      "NCR (tabulated = false) + semi_implicit, "
                                       "NCR_oxygen + semi_implicit",
                 "List: " + chemistry2::List());
   report.Expect(chemistry2::SpeciesCount("GOW17") == 12 &&

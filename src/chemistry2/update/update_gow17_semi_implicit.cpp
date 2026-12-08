@@ -11,7 +11,7 @@
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-using GOW17Semi = NetworkSolver<GOW17, SemiImplicit>;
+using GOW17Semi = NetworkSolver<GOW17Tabulated, SemiImplicit>;
 using GOW17AnalyticSemi = NetworkSolver<GOW17Analytic, SemiImplicit>;
 template void Chemistry2::Update<GOW17Semi>(Real t, Real dt);
 template void Chemistry2::Update<GOW17AnalyticSemi>(Real t, Real dt);

@@ -36,10 +36,10 @@ struct NetworkSolver {
 
 using NetworkSolverTable =
     std::tuple<NetworkSolver<H2, SemiImplicit>,
-               NetworkSolver<GOW17, SemiImplicit>,
+               NetworkSolver<GOW17Tabulated, SemiImplicit>,
                NetworkSolver<GOW17Analytic, SemiImplicit>,
-               NetworkSolver<GOW17, KokkosBDF>,
-               NetworkSolver<NCR, SemiImplicit>,
+               NetworkSolver<GOW17Tabulated, KokkosBDF>,
+               NetworkSolver<NCRTabulated, SemiImplicit>,
                NetworkSolver<NCRAnalytic, SemiImplicit>,
                NetworkSolver<NCROxygen<2>, SemiImplicit>>;
 
@@ -51,10 +51,11 @@ template <std::size_t I>
 using Entry = std::tuple_element_t<I, NetworkSolverTable>;
 
 template <std::size_t... I>
-int FindNetworkSolver(std::string_view net, std::string_view solver,
+int FindNetworkSolver(std::string_view net, bool tabulated, std::string_view solver,
                       std::index_sequence<I...>) {
   int found = -1;
   ((found = (found < 0 && Entry<I>::Network::NAME == net &&
+             Entry<I>::Network::TABULATED == tabulated &&
              Entry<I>::Solver::NAME == solver) ? static_cast<int>(I) : found), ...);
   return found;
 }
@@ -62,7 +63,8 @@ int FindNetworkSolver(std::string_view net, std::string_view solver,
 template <std::size_t... I>
 std::string List(std::index_sequence<I...>) {
   std::string s;
-  ((s += (I == 0 ? "" : ", ") + std::string(Entry<I>::Network::NAME) + " + " +
+  ((s += (I == 0 ? "" : ", ") + std::string(Entry<I>::Network::NAME) +
+         (Entry<I>::Network::TABULATED ? "" : " (tabulated = false)") + " + " +
          std::string(Entry<I>::Solver::NAME)), ...);
   return s;
 }
@@ -81,10 +83,12 @@ bool CallWithNetworkSolver(int idx, F &&f, std::index_sequence<I...>) {
 }
 }  // namespace table_detail
 
-//! Index of (chemical network, solver) in NetworkSolverTable, or -1
-inline int FindNetworkSolver(std::string_view net, std::string_view solver) {
+//! Index of (chemical network, tabulated rates or fits, solver) in NetworkSolverTable,
+//! or -1
+inline int FindNetworkSolver(std::string_view net, bool tabulated,
+                             std::string_view solver) {
   return table_detail::FindNetworkSolver(
-      net, solver, std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
+      net, tabulated, solver, std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
 }
 
 //! Number of stored species of the chemical network called net, or -1 if none is listed

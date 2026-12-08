@@ -36,7 +36,7 @@ constexpr std::string_view ION_NAMES[8] = {"O+", "O++", "O3+", "O4+", "O5+", "O6
 template <int Q>
 constexpr std::array<SpeciesRow, 3 + Q> Rows() {
   std::array<SpeciesRow, 3 + Q> r = {};
-  for (int i = 0; i < 3; ++i) r[i] = NCR::rows[i];
+  for (int i = 0; i < 3; ++i) r[i] = NCRTabulated::rows[i];
   for (int q = 1; q <= Q; ++q) r[2 + q] = Species(ION_NAMES[q - 1]).Charge(q).O(1);
   return r;
 }
@@ -46,8 +46,9 @@ constexpr std::array<SpeciesRow, 3 + Q> Rows() {
 template <int Q>
 struct NCROxygen {
   static_assert(Q >= 1 && Q <= 8, "oxygen has stages O+ to O8+");
-  using Base = NCR;
+  using Base = NCRTabulated;
   static constexpr std::string_view NAME = "NCR_oxygen";  // <chemistry2>/network
+  static constexpr bool TABULATED = Base::TABULATED;
   static constexpr std::array<SpeciesRow, 3 + Q> rows = ncr_oxygen::Rows<Q>();
   static constexpr bool STORES_ELECTRONS = true;
   static constexpr int ROW_EL = Base::IE;

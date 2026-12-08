@@ -74,7 +74,7 @@ int main(int argc, char *argv[]) {
   // electrons: their sum over carriers, with the oxygen ions in place of x_H+ x_O
   const Net::Substep sub = Net::Prepare(y, e, c);
   const Real x_e_sum = y[Net::IH_PLUS] + sub.x_cii + y[3] + 2.0*y[4] +
-                       chemistry2::NCR::XeMol(y[Net::IE], y[Net::IH2], c.base, sub.tc);
+                       chemistry2::NCRTabulated::XeMol(y[Net::IE], y[Net::IH2], c.base, sub.tc);
   std::printf("  x_e %.6g, sum of carriers %.6g\n", y[Net::IE], x_e_sum);
   report.ExpectNear(y[Net::IE], x_e_sum, 2e-2, 0.0, "electrons = sum of carriers");
 

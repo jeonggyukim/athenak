@@ -34,7 +34,7 @@ using test_abund::X_C;
 using test_abund::X_HE;
 using test_abund::X_O;
 using test_abund::X_SI;
-using New = chemistry2::GOW17;
+using New = chemistry2::GOW17Tabulated;
 using Old = chemistry::GOW17Network;
 constexpr int NSPEC = New::NSPEC;
 constexpr Real MU_H = 1.4;

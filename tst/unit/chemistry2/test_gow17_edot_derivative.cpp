@@ -26,7 +26,7 @@ using test_abund::X_C;
 using test_abund::X_HE;
 using test_abund::X_O;
 using test_abund::X_SI;
-using Net = chemistry2::GOW17;
+using Net = chemistry2::GOW17Tabulated;
 constexpr int NSPEC = Net::NSPEC;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
