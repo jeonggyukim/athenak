@@ -25,6 +25,7 @@
 //!        a tracked element contributes zero to its column.
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -65,6 +66,14 @@ inline constexpr std::array<CIEPieceData, N_CIE_PIECES> CIE_PIECES = {{
 //! Bit of element El (index into CIE_PIECES) in a tracked-element mask
 constexpr unsigned CIEBit(const int i) { return 1u << i; }
 
+//! Index in CIE_PIECES of atomic number z, or -1
+constexpr int CIEPieceOf(const int z) {
+  for (int i = 0; i < N_CIE_PIECES; ++i) {
+    if (CIE_PIECES[i].z == z) return i;
+  }
+  return -1;
+}
+
 class CIEGenerator {
  public:
   //! Read the twelve elements from dir (with trailing /); x_he: the chemical network's
@@ -93,13 +102,27 @@ class CIEGenerator {
     return xe;
   }
 
-  //! The hot::NCOL columns at T, leaving out the elements set in tracked
-  void Columns(const Real T, const unsigned tracked, Real *v) const {
+  //! n_El/n_H of every element (He: the chemical network's x_He)
+  const std::array<Real, N_CIE_PIECES> &Abundances() const { return x_; }
+
+  //! Abundances() with the elements set in tracked at zero
+  std::array<Real, N_CIE_PIECES> Untracked(const unsigned tracked) const {
+    std::array<Real, N_CIE_PIECES> x = x_;
+    for (int i = 0; i < N_CIE_PIECES; ++i) {
+      if (tracked & CIEBit(i)) x[i] = 0.0;
+    }
+    return x;
+  }
+
+  //! The hot::NCOL columns at T with x_col[i] of element i per H in the columns; x_e
+  //! is the CIE value of all twelve elements at Abundances()
+  void Columns(const Real T, const std::array<Real, N_CIE_PIECES> &x_col,
+               Real *v) const {
     for (int k = 0; k < hot::NCOL; ++k) v[k] = 0.0;
     const Real xe = Electrons(T);
     for (int i = 0; i < N_CIE_PIECES; ++i) {
-      if (tracked & CIEBit(i)) continue;
-      const Real x = x_[i];
+      const Real x = x_col[i];
+      if (x <= 0.0) continue;
       const Real lam = xe*x*Cooling(i, T), q = x*MeanCharge(i, T);
       if (i == 0) {
         v[hot::LAMBDA_H] = lam;
@@ -111,6 +134,32 @@ class CIEGenerator {
         v[hot::XE_METAL] += q;
       }
     }
+  }
+
+  //! The columns at T, leaving out the elements set in tracked
+  void Columns(const Real T, const unsigned tracked, Real *v) const {
+    Columns(T, Untracked(tracked), v);
+  }
+
+  //! The columns on the CHIANTI T grid as a hot::CIESource
+  hot::CIESource Source(const unsigned tracked) const {
+    return Source(Untracked(tracked));
+  }
+
+  //! The columns with abundances x_col on the CHIANTI T grid as a hot::CIESource
+  hot::CIESource Source(const std::array<Real, N_CIE_PIECES> &x_col) const {
+    const std::vector<Real> &lt = el_[0].LogT();
+    hot::CIESource src;
+    src.lt0 = lt[0];
+    src.inv_dlt = 1.0/(lt[1] - lt[0]);
+    Real v[hot::NCOL];
+    for (const Real l : lt) {
+      Columns(std::pow(10.0, l), x_col, v);
+      std::array<Real, hot::NCOL> row;
+      for (int k = 0; k < hot::NCOL; ++k) row[k] = std::log(std::fmax(v[k], 1.0e-300));
+      src.ln.push_back(row);
+    }
+    return src;
   }
 
  private:

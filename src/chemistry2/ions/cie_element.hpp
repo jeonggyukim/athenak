@@ -64,6 +64,9 @@ class CIEElement {
 
   int z() const { return z_; }
 
+  //! log10 T of the table rows [K], uniform
+  const std::vector<Real> &LogT() const { return log_t_; }
+
   //! Whether cool_FB_<El>.txt was read (Cooling then moves free-bound to stage q + 1)
   bool HasFreeBound() const { return !fb_.empty(); }
 
