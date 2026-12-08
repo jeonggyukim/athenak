@@ -43,17 +43,82 @@
 namespace chemistry2 {
 
 namespace ion_detail {
-//! Row of each ladder's first ion: the core's species, then the ladders in order
-template <class... L>
-constexpr std::array<int, sizeof...(L)> FirstRows(const int core_nspec) {
+//! Core row each ladder takes over as its El+ (the core already stores El+), or -1
+template <class Core, class... L>
+constexpr std::array<int, sizeof...(L)> AdoptedRows() {
+  return {SpeciesIndex(Core::rows, L::NAMES[0].view())...};
+}
+
+//! An adopted core row is a singly charged ion of the ladder's element alone
+template <class Core, class... L>
+constexpr bool AdoptionsValid() {
+  const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
+  const SpeciesRow want[] = {L::Row(1)...};
+  for (std::size_t i = 0; i < sizeof...(L); ++i) {
+    if (a[i] < 0) continue;
+    const SpeciesRow &r = Core::rows[a[i]];
+    if (r.charge != 1) return false;
+    for (std::size_t e = 0; e < r.comp.size(); ++e) {
+      if (r.comp[e] != want[i].comp[e]) return false;
+    }
+  }
+  return true;
+}
+
+//! Row of each ladder's first appended ion: the core's species, then the ladders'
+//! ions not already stored by the core, ladders in order
+template <class Core, class... L>
+constexpr std::array<int, sizeof...(L)> AppendedRows() {
+  const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
   const int nion[] = {L::NION...};
   std::array<int, sizeof...(L)> first = {};
-  int f = core_nspec;
+  int f = Core::NSPEC;
   for (std::size_t i = 0; i < sizeof...(L); ++i) {
     first[i] = f;
-    f += nion[i];
+    f += nion[i] - (a[i] >= 0 ? 1 : 0);
   }
   return first;
+}
+
+//! Row of each ladder's El+: the adopted core row, or its first appended row
+template <class Core, class... L>
+constexpr std::array<int, sizeof...(L)> FirstRows() {
+  const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
+  std::array<int, sizeof...(L)> first = AppendedRows<Core, L...>();
+  for (std::size_t i = 0; i < sizeof...(L); ++i) {
+    if (a[i] >= 0) first[i] = a[i];
+  }
+  return first;
+}
+
+//! Species rows the ladders add to the core's
+template <class Core, class... L>
+constexpr int AppendedCount() {
+  const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
+  const int nion[] = {L::NION...};
+  int n = 0;
+  for (std::size_t i = 0; i < sizeof...(L); ++i) n += nion[i] - (a[i] >= 0 ? 1 : 0);
+  return n;
+}
+
+//! El+ rows of the ladders that do not adopt a core row, in ladder order
+template <class Core, class... L>
+constexpr int OwnFirstCount() {
+  const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
+  int n = 0;
+  for (std::size_t i = 0; i < sizeof...(L); ++i) n += (a[i] < 0 ? 1 : 0);
+  return n;
+}
+template <class Core, class... L>
+constexpr std::array<int, OwnFirstCount<Core, L...>()> OwnFirstRows() {
+  const std::array<int, sizeof...(L)> a = AdoptedRows<Core, L...>();
+  const std::array<int, sizeof...(L)> f = FirstRows<Core, L...>();
+  std::array<int, OwnFirstCount<Core, L...>()> own = {};
+  int n = 0;
+  for (std::size_t i = 0; i < sizeof...(L); ++i) {
+    if (a[i] < 0) own[n++] = f[i];
+  }
+  return own;
 }
 
 template <class... L>
@@ -65,23 +130,31 @@ constexpr bool IncreasingZ() {
   return true;
 }
 
-//! Index of the ladder whose first ion is row k, or -1
-template <class... L>
-constexpr int LadderOfRow(const int core_nspec, const int k) {
-  const std::array<int, sizeof...(L)> first = FirstRows<L...>(core_nspec);
+//! Index of the ladder whose El+ is row k, or -1
+template <class Core, class... L>
+constexpr int LadderOfRow(const int k) {
+  const std::array<int, sizeof...(L)> first = FirstRows<Core, L...>();
   for (std::size_t i = 0; i < sizeof...(L); ++i) {
     if (first[i] == k) return static_cast<int>(i);
   }
   return -1;
 }
 
-//! The core's H2/H+ block, then the first row of each ladder
-template <int CORE_NSPEC, int IH2, class Seq, class... L>
+//! The core's update order, then the El+ row of each ladder that does not adopt a core
+//! row (an adopted row already sits in the core's order)
+template <class CoreOrder, class Seq, class Core, class... L>
 struct LadderOrder;
-template <int CORE_NSPEC, int IH2, std::size_t... Is, class... L>
-struct LadderOrder<CORE_NSPEC, IH2, std::index_sequence<Is...>, L...> {
-  using type = std::integer_sequence<int, IH2, FirstRows<L...>(CORE_NSPEC)[Is]...>;
+template <int... C, std::size_t... Is, class Core, class... L>
+struct LadderOrder<std::integer_sequence<int, C...>, std::index_sequence<Is...>, Core,
+                   L...> {
+  using type = std::integer_sequence<int, C..., OwnFirstRows<Core, L...>()[Is]...>;
 };
+
+//! Whether row k is in the core's update order
+template <int... C>
+constexpr bool CoreOrderHas(std::integer_sequence<int, C...>, const int k) {
+  return ((C == k) || ...);
+}
 }  // namespace ion_detail
 
 template <class Core, class... Ladders>
@@ -105,16 +178,28 @@ struct IonNetwork {
   static constexpr bool TABULATED = Base::TABULATED;
   static_assert(TABULATED, "ion tables live on the core's rate-table grid");
 
-  static constexpr int NSPEC = Base::NSPEC + (0 + ... + Ladders::NION);
-  static constexpr std::array<int, NL> FIRST =
-      ion_detail::FirstRows<Ladders...>(Base::NSPEC);  // row of each ladder's El+
+  static_assert(ion_detail::AdoptionsValid<Base, Ladders...>(),
+                "a core row named El+ must be a singly charged ion of El alone");
+  static constexpr int NSPEC =
+      Base::NSPEC + ion_detail::AppendedCount<Base, Ladders...>();
+  // core row each ladder takes over as El+, or -1
+  static constexpr std::array<int, NL> ADOPTED =
+      ion_detail::AdoptedRows<Base, Ladders...>();
+  // row of each ladder's El+, and of its first appended ion
+  static constexpr std::array<int, NL> FIRST = ion_detail::FirstRows<Base, Ladders...>();
+  static constexpr std::array<int, NL> APPENDED =
+      ion_detail::AppendedRows<Base, Ladders...>();
   enum : int {IH2 = Base::IH2, IH_PLUS = Base::IH_PLUS, IE = Base::ROW_EL,
-              ILADDER = ion_detail::FirstRows<Ladders...>(Base::NSPEC)[0]};
+              ILADDER = ion_detail::FirstRows<Base, Ladders...>()[0]};
   static constexpr std::array<SpeciesRow, NSPEC> rows = [] {
     std::array<SpeciesRow, NSPEC> r = {};
     for (int i = 0; i < Base::NSPEC; ++i) r[i] = Base::rows[i];
-    int f = Base::NSPEC;
-    ([&] { for (int q = 1; q <= Ladders::NION; ++q) r[f++] = Ladders::Row(q); }(), ...);
+    const std::array<int, NL> a = ion_detail::AdoptedRows<Base, Ladders...>();
+    int f = Base::NSPEC, i = 0;
+    ([&] {
+      for (int q = (a[i] >= 0 ? 2 : 1); q <= Ladders::NION; ++q) r[f++] = Ladders::Row(q);
+      ++i;
+    }(), ...);
     return r;
   }();
   static constexpr bool STORES_ELECTRONS = Base::STORES_ELECTRONS;
@@ -124,8 +209,20 @@ struct IonNetwork {
                     std::is_same_v<typename Base::UpdateOrder,
                                    std::integer_sequence<int, Base::IH2>>,
                 "a core that stores electrons must update them in its one H2/H+ block");
-  using UpdateOrder =
-      typename ion_detail::LadderOrder<Base::NSPEC, IH2, Ladder, Ladders...>::type;
+  using UpdateOrder = typename ion_detail::LadderOrder<
+      typename Base::UpdateOrder,
+      std::make_index_sequence<ion_detail::OwnFirstCount<Base, Ladders...>()>, Base,
+      Ladders...>::type;
+  static_assert([] {
+    const std::array<int, NL> a = ion_detail::AdoptedRows<Base, Ladders...>();
+    bool ok = true;
+    for (int i = 0; i < NL; ++i) {
+      if (a[i] >= 0) {
+        ok = ok && ion_detail::CoreOrderHas(typename Base::UpdateOrder{}, a[i]);
+      }
+    }
+    return ok;
+  }(), "an adopted El+ row must be in the core's update order");
   using StepLimitingSpecies = typename Base::StepLimitingSpecies;
   template <class B, class = void>
   struct CoreMaxStep : std::false_type {};
@@ -206,8 +303,9 @@ struct IonNetwork {
   //! Species row of ladder I's ion of charge q (1 .. NION)
   template <std::size_t I>
   KOKKOS_INLINE_FUNCTION static constexpr int IonRow(const int q) {
-    constexpr int F = FIRST[I];
-    return F + q - 1;
+    constexpr int F = FIRST[I], A = APPENDED[I];
+    constexpr int SHIFT = (ADOPTED[I] >= 0) ? 2 : 1;  // charge of the first appended
+    return (q == 1) ? F : A + q - SHIFT;
   }
 
   //! Adds ladder I's ion line cooling at the located T to cool and dcool
@@ -297,7 +395,7 @@ struct IonNetwork {
   template <int K>
   KOKKOS_INLINE_FUNCTION static CD Rates(const Real *y, Real e, const Cell &cl,
                                          const Substep &sub) {
-    if constexpr (K < ILADDER) {
+    if constexpr (K < Base::NSPEC && LADDER_OF<K> < 0) {
       return Base::template Rates<K>(y, e, cl.base, sub);
     } else {
       return CD{0.0, 0.0};  // the ladder ions follow their ladder's Update
@@ -305,10 +403,17 @@ struct IonNetwork {
   }
 
   template <int K>
-  static constexpr int LADDER_OF = ion_detail::LadderOfRow<Ladders...>(Base::NSPEC, K);
+  static constexpr int LADDER_OF = ion_detail::LadderOfRow<Base, Ladders...>(K);
+
+  template <int K, class B = Base, class = void>
+  struct CoreCustom : std::false_type {};
+  template <int K, class B>
+  struct CoreCustom<K, B, std::void_t<decltype(B::template CUSTOM_UPDATE<K>)>>
+      : std::bool_constant<B::template CUSTOM_UPDATE<K>> {};
 
   template <int K>
-  static constexpr bool CUSTOM_UPDATE = (K == IH2 || LADDER_OF<K> >= 0);
+  static constexpr bool CUSTOM_UPDATE =
+      LADDER_OF<K> >= 0 || (K < Base::NSPEC && CoreCustom<K>::value);
 
   //! The stored ions replace the core's own electrons of each element
   template <std::size_t... Is>
@@ -327,14 +432,13 @@ struct IonNetwork {
   KOKKOS_INLINE_FUNCTION static void Update(Real *y, const Real *y_n, const Real e,
                                             const Cell &cl, const Substep &sub,
                                             const Real h) {
-    if constexpr (K == IH2) {
-      Base::template Update<IH2>(y, y_n, e, cl.base, sub, h);
-      if constexpr (STORES_ELECTRONS) {
+    if constexpr (LADDER_OF<K> < 0) {
+      Base::template Update<K>(y, y_n, e, cl.base, sub, h);
+      if constexpr (STORES_ELECTRONS && K == IH2) {
         y[IE] += ElectronCorrection(y, y_n, sub, cl, Ladder{});
       }
     } else {
       constexpr int I = LADDER_OF<K>;
-      static_assert(I >= 0, "IonNetwork's custom updates: core block, ladders");
       constexpr int Q = LadderAt<I>::NION;  // top tracked charge
       constexpr int N = Q + 1;
       ions::IonCoefficients k[N];
@@ -350,7 +454,8 @@ struct IonNetwork {
         xn[q] = y_n[IonRow<I>(q)];
         ions_n += xn[q];
       }
-      const Real x_el = cl.x_el[I];
+      const Real x_el =
+          Base::template AtomicPool<LadderAt<I>::ATOMIC_NUMBER>(y_n, cl.base);
       xn[0] = Kokkos::fmax(x_el - ions_n, 0.0);
       const Real src[N] = {}, loss[N] = {};
       ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);

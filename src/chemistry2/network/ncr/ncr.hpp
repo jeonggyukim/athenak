@@ -380,6 +380,13 @@ struct NCRNetwork {
     return ions::ChainCell{c.n_h, y[IE]*c.n_h, y[IH_PLUS], x_hi, c.u_time};
   }
 
+  //! Element Z in atoms and ions per H, the ladder's total (NCR stores no molecule of Z
+  //! as a species, so the whole abundance)
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static Real AtomicPool(const Real *, const Cell &c) {
+    return ElementAbundance<Z>(c);
+  }
+
   //! Drop NCR's own cooling of element Z (the nebular fit holds the O II, O III lines)
   template <int Z>
   static void RemoveCoolingOf(Settings &s) {

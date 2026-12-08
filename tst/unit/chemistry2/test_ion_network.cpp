@@ -44,6 +44,11 @@ int main(int argc, char *argv[]) {
   for (int n = 0; n < chemistry2::NCRTabulated::NSPEC; ++n) {
     rows = rows && Net::rows[n].name == chemistry2::NCRTabulated::rows[n].name;
   }
+  static_assert(Net::ADOPTED[0] == -1 && Net::FIRST[0] == Net::APPENDED[0]);
+  static_assert(std::is_same_v<Net::UpdateOrder,
+                               std::integer_sequence<int, Net::IH2, Net::ILADDER>>);
+  static_assert(Net::IonRow<0>(1) == Net::ILADDER &&
+                Net::IonRow<0>(2) == Net::ILADDER + 1);
   constexpr int I = Net::ILADDER;
   rows = rows && Net::rows[I].name == "O+" && Net::rows[I].charge == 1 &&
          Net::rows[I].comp[chemistry2::ELEM_O] == 1 &&

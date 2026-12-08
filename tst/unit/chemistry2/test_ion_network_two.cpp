@@ -35,6 +35,11 @@ struct NCRWithSulfur : NCRTabulated {
     else
       return x_s;
   }
+  template <int Z> static Real AtomicPool(const Real *y, const Cell &c) {
+    if constexpr (Z == 8) return NCRTabulated::AtomicPool<8>(y, c);
+    else
+      return x_s;
+  }
   template <int Z> static void SetNeutralAtom(Substep &sub, const Real x) {
     if constexpr (Z == 8) NCRTabulated::SetNeutralAtom<8>(sub, x);
   }
