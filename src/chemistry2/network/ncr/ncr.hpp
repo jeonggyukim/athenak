@@ -370,9 +370,12 @@ struct NCRNetwork {
     return Kokkos::fmax(e*(*dT_de), 1.0);
   }
 
-  //! Collision partners of the ladder from the current y: n_H, n_e, x_H+, x_H I
+  //! Collision partners of the ladder from the current y: n_H, n_e, x_H+, x_H I (NCR
+  //! stores the electrons, so the full species list and the substep are not needed)
+  template <class Full = void>
   KOKKOS_INLINE_FUNCTION static ions::ChainCell MakeChainCell(const Real *y,
-                                                              const Cell &c) {
+                                                              const Cell &c,
+                                                              const Substep &) {
     const Real x_hi = Kokkos::fmax(1.0 - 2.0*y[IH2] - y[IH_PLUS], ncr::TINY);
     return ions::ChainCell{c.n_h, y[IE]*c.n_h, y[IH_PLUS], x_hi, c.u_time};
   }
@@ -385,7 +388,9 @@ struct NCRNetwork {
   }
 
   //! Everything a substep needs at the current state: T, H I, the T-only coefficients,
-  //! the closures, and the creation and destruction rates of H+ and H2
+  //! the closures, and the creation and destruction rates of H+ and H2 (Full is unused:
+  //! NCR reads the stored electrons)
+  template <class Full = void>
   KOKKOS_INLINE_FUNCTION static Substep Prepare(const Real *y, const Real e,
                                                 const Cell &c) {
     Substep sub;

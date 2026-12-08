@@ -100,16 +100,17 @@ int main(int argc, char *argv[]) {
     yc[Net::IE] = 1.0;  // n_e = n_H = 1
     yc[3] = 1.0e-4;
     Real d;
-    const double got = Net::IonCooling(yc, 1.0e4, c, &d)/(1.0*1.0e-4);
+    const Net::Substep sub = Net::Prepare(yc, 1.0, c);  // NCR's ion cooling ignores it
+    const double got = Net::IonCooling(yc, 1.0e4, c, sub, &d)/(1.0*1.0e-4);
     std::printf("  Lambda(O II, 1e4 K, n_e 1) table %.5e, CHIANTI %.5e\n", got,
                 std::pow(10.0, want_log));
     report.ExpectNear(got, std::pow(10.0, want_log), 2e-2, 0.0,
                       "O II cooling vs CHIANTI");
     const Real T = 1.37e4, h = 1e-7*T;
     Real d0, dp, dm;
-    Net::IonCooling(yc, T, c, &d0);
-    const Real fd = (Net::IonCooling(yc, T + h, c, &dp) -
-                     Net::IonCooling(yc, T - h, c, &dm))/(2*h);
+    Net::IonCooling(yc, T, c, sub, &d0);
+    const Real fd = (Net::IonCooling(yc, T + h, c, sub, &dp) -
+                     Net::IonCooling(yc, T - h, c, sub, &dm))/(2*h);
     report.ExpectNear(d0, fd, 1e-5, 0.0, "ion cooling T derivative");
   }
   return report.ExitCode();

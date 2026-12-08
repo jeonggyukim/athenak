@@ -108,7 +108,7 @@ struct IonNetwork {
   static constexpr int NSPEC = Base::NSPEC + (0 + ... + Ladders::NION);
   static constexpr std::array<int, NL> FIRST =
       ion_detail::FirstRows<Ladders...>(Base::NSPEC);  // row of each ladder's El+
-  enum : int {IH2 = Base::IH2, IH_PLUS = Base::IH_PLUS, IE = Base::IE,
+  enum : int {IH2 = Base::IH2, IH_PLUS = Base::IH_PLUS, IE = Base::ROW_EL,
               ILADDER = ion_detail::FirstRows<Ladders...>(Base::NSPEC)[0]};
   static constexpr std::array<SpeciesRow, NSPEC> rows = [] {
     std::array<SpeciesRow, NSPEC> r = {};
@@ -118,15 +118,29 @@ struct IonNetwork {
     return r;
   }();
   static constexpr bool STORES_ELECTRONS = Base::STORES_ELECTRONS;
-  static constexpr int ROW_EL = Base::IE;
+  static constexpr int ROW_EL = Base::ROW_EL;
   static constexpr int HYDROGEN_REMAINDER_CHARGE = Base::HYDROGEN_REMAINDER_CHARGE;
-  static_assert(std::is_same_v<typename Base::UpdateOrder,
-                               std::integer_sequence<int, Base::IH2>>,
-                "the core's update order must be its one custom H2/H+ block");
+  static_assert(!Base::STORES_ELECTRONS ||
+                    std::is_same_v<typename Base::UpdateOrder,
+                                   std::integer_sequence<int, Base::IH2>>,
+                "a core that stores electrons must update them in its one H2/H+ block");
   using UpdateOrder =
       typename ion_detail::LadderOrder<Base::NSPEC, IH2, Ladder, Ladders...>::type;
   using StepLimitingSpecies = typename Base::StepLimitingSpecies;
-  static constexpr bool MAX_STEP = Base::MAX_STEP;
+  template <class B, class = void>
+  struct CoreMaxStep : std::false_type {};
+  template <class B>
+  struct CoreMaxStep<B, std::void_t<decltype(B::MAX_STEP)>>
+      : std::bool_constant<B::MAX_STEP> {};
+  static constexpr bool MAX_STEP = CoreMaxStep<Base>::value;
+  template <class B, class = void>
+  struct CoreTemperature : std::false_type {};
+  template <class B>
+  struct CoreTemperature<B, std::void_t<decltype(B::Temperature(
+                                std::declval<const Real *>(), Real(),
+                                std::declval<const typename B::Cell &>()))>>
+      : std::true_type {};
+  static constexpr bool HAS_TEMPERATURE = CoreTemperature<Base>::value;
   static constexpr bool EDOT_DERIVATIVE = Base::EDOT_DERIVATIVE;
 
   struct Settings {
@@ -211,13 +225,16 @@ struct IonNetwork {
     }
   }
 
+  using Substep = typename Base::Substep;
+
   template <std::size_t... Is>
   KOKKOS_INLINE_FUNCTION static Real IonCooling(const Real *y, const Real T,
-                                                const Cell &c, Real *dcool_dT,
+                                                const Cell &c, const Substep &sub,
+                                                Real *dcool_dT,
                                                 std::index_sequence<Is...>) {
     Real dw = 0.0;
     const Slot s = Base::Grid(c.base).Locate(T, &dw);
-    const Real n_e = Base::MakeChainCell(y, c.base).n_e;
+    const Real n_e = Base::template MakeChainCell<IonNetwork>(y, c.base, sub).n_e;
     Real cool = 0.0, dcool = 0.0;
     (AddIonCooling<Is>(y, s, dw, n_e, c, &cool, &dcool), ...);
     *dcool_dT = dcool;
@@ -226,19 +243,23 @@ struct IonNetwork {
 
   //! Ion line cooling of all ladders [erg s^-1 per H] at T, and its T derivative
   KOKKOS_INLINE_FUNCTION static Real IonCooling(const Real *y, const Real T,
-                                                const Cell &c, Real *dcool_dT) {
-    return IonCooling(y, T, c, dcool_dT, Ladder{});
+                                                const Cell &c, const Substep &sub,
+                                                Real *dcool_dT) {
+    return IonCooling(y, T, c, sub, dcool_dT, Ladder{});
   }
 
-  using Substep = typename Base::Substep;
-
-  KOKKOS_INLINE_FUNCTION static Real Temperature(const Real *y, const Real e,
-                                                 const Cell &c) {
-    return Base::Temperature(y, e, c.base);
+  //! T [K] and e at T, only when the core has them (the solver's fixed-T mode)
+  template <class B = Base>
+  KOKKOS_INLINE_FUNCTION static auto Temperature(const Real *y, const Real e,
+                                                 const Cell &c)
+      -> decltype(B::Temperature(y, e, c.base)) {
+    return B::Temperature(y, e, c.base);
   }
 
-  KOKKOS_INLINE_FUNCTION static Real Energy(const Real *y, const Real T, const Cell &c) {
-    return Base::Energy(y, T, c.base);
+  template <class B = Base>
+  KOKKOS_INLINE_FUNCTION static auto Energy(const Real *y, const Real T, const Cell &c)
+      -> decltype(B::Energy(y, T, c.base)) {
+    return B::Energy(y, T, c.base);
   }
 
   //! Ions of ladder I per H
@@ -268,7 +289,7 @@ struct IonNetwork {
   //! The core's substep, with each element's neutral atoms from its stored ions
   KOKKOS_INLINE_FUNCTION static Substep Prepare(const Real *y, const Real e,
                                                 const Cell &c) {
-    Substep sub = Base::Prepare(y, e, c.base);
+    Substep sub = Base::template Prepare<IonNetwork>(y, e, c.base);
     SetNeutralAtoms(&sub, y, c, Ladder{});
     return sub;
   }
@@ -308,7 +329,9 @@ struct IonNetwork {
                                             const Real h) {
     if constexpr (K == IH2) {
       Base::template Update<IH2>(y, y_n, e, cl.base, sub, h);
-      y[IE] += ElectronCorrection(y, y_n, sub, cl, Ladder{});
+      if constexpr (STORES_ELECTRONS) {
+        y[IE] += ElectronCorrection(y, y_n, sub, cl, Ladder{});
+      }
     } else {
       constexpr int I = LADDER_OF<K>;
       static_assert(I >= 0, "IonNetwork's custom updates: core block, ladders");
@@ -316,7 +339,8 @@ struct IonNetwork {
       constexpr int N = Q + 1;
       ions::IonCoefficients k[N];
       ions::LookupIon<N>(cl.ions[I], Base::RateSlot(sub), k);
-      const ions::ChainCell cc = Base::MakeChainCell(y, cl.base);
+      const ions::ChainCell cc =
+          Base::template MakeChainCell<IonNetwork>(y, cl.base, sub);
       const Real xi_ph[N] = {};
       Real up[N], dn[N];
       ions::ChainRates<N, false>(k, xi_ph, 0.0, false, false, 0.0, cc, up, dn);
@@ -330,23 +354,35 @@ struct IonNetwork {
       xn[0] = Kokkos::fmax(x_el - ions_n, 0.0);
       const Real src[N] = {}, loss[N] = {};
       ions::LadderStep<N>(xn, up, dn, src, loss, h, x_el, x);
-      const Real q_old = IonCharge<I>(y);
-      for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
-      y[IE] += IonCharge<I>(y) - q_old;
+      if constexpr (STORES_ELECTRONS) {
+        const Real q_old = IonCharge<I>(y);
+        for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
+        y[IE] += IonCharge<I>(y) - q_old;
+      } else {
+        for (int q = 1; q <= Q; ++q) y[IonRow<I>(q)] = x[q];
+      }
     }
   }
 
-  KOKKOS_INLINE_FUNCTION static Real MaxStep(const Real frac, const Real *y, Real e,
-                                             const Cell &cl, const Substep &sub) {
-    return Base::MaxStep(frac, y, e, cl.base, sub);
+  template <class B = Base>
+  KOKKOS_INLINE_FUNCTION static auto MaxStep(const Real frac, const Real *y, Real e,
+                                             const Cell &cl, const Substep &sub)
+      -> decltype(B::MaxStep(frac, y, e, cl.base, sub)) {
+    return B::MaxStep(frac, y, e, cl.base, sub);
   }
 
   KOKKOS_INLINE_FUNCTION static Real Edot(const Real *y, const Real e, const Cell &c,
                                           const Substep &sub) {
-    const Real T = Kokkos::fmax(Temperature(y, e, c), 1.0);
+    Real T;
+    if constexpr (HAS_TEMPERATURE) {
+      T = Kokkos::fmax(Base::Temperature(y, e, c.base), 1.0);
+    } else {
+      Real dT_de;
+      T = Base::TemperatureWithDerivative(y, e, c.base, sub, &dT_de);
+    }
     Real dcool_dT;
     const Real fac = Base::EnergyFactor(c.base);
-    return Base::Edot(y, e, c.base, sub) - fac*IonCooling(y, T, c, &dcool_dT);
+    return Base::Edot(y, e, c.base, sub) - fac*IonCooling(y, T, c, sub, &dcool_dT);
   }
 
   KOKKOS_INLINE_FUNCTION static Real EdotWithDerivative(const Real *y, const Real e,
@@ -357,7 +393,7 @@ struct IonNetwork {
     Real dT_de;
     const Real T = Base::TemperatureWithDerivative(y, e, c.base, sub, &dT_de);
     Real dcool_dT;
-    const Real cool = IonCooling(y, T, c, &dcool_dT);
+    const Real cool = IonCooling(y, T, c, sub, &dcool_dT);
     const Real fac = Base::EnergyFactor(c.base);
     *dedot_de -= fac*dcool_dT*dT_de;
     return edot - fac*cool;
