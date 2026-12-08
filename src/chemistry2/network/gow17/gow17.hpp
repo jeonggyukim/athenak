@@ -23,6 +23,7 @@
 #include "athena.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
+#include "chemistry2/ions/ion_ladder.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/ions/rates/ion_threshold.hpp"
 #include "chemistry2/network/gow17/gow17_rates.hpp"
@@ -208,6 +209,7 @@ struct GOW17Network {
   //! The unstored ("ghost") species: neutral Si, C, O, He, H, and the electrons
   struct Ghosts {
     Real si, c, o, he, e, h;
+    Real e_hot;  // CIE electrons added above temp_hot0 (included in e)
   };
 
   //! One substep: ghosts at its start, T, and the rate coefficients
@@ -230,6 +232,7 @@ struct GOW17Network {
     g.he = ElementBudget<Full, ELEM_HE>(y, s.x_he);
     g.e = Electrons<Full>(y);
     g.h = ElementBudget<Full, ELEM_H>(y, 1.0);
+    g.e_hot = 0.0;
     return g;
   }
 
@@ -237,6 +240,46 @@ struct GOW17Network {
   KOKKOS_INLINE_FUNCTION static Real RawTemperature(const Real *y, const Real e,
                                                     const Real x_e, const Cell &c) {
     return e*c.u_energy*c.inv_n_h/Thermo::CvCold(y[IH2], c.s.x_he, x_e, c.gamma);
+  }
+
+  //! Rate-table temperature grid, on which ion-ladder tables are built
+  static RowGrid Grid(const Settings &s) {
+    static_assert(TABLE, "ion ladders need the rate table");
+    return s.table.grid;
+  }
+  KOKKOS_INLINE_FUNCTION static RowGrid Grid(const Cell &c) {
+    static_assert(TABLE, "ion ladders need the rate table");
+    return c.s.table.grid;
+  }
+
+  //! Bracket of this substep's T in the rate table
+  KOKKOS_INLINE_FUNCTION static Slot RateSlot(const Substep &sub) { return sub.slot; }
+
+  //! Converts a cooling rate [erg s^-1 per H] to d(e)/dt in code units
+  KOKKOS_INLINE_FUNCTION static Real EnergyFactor(const Cell &c) {
+    return c.u_time*c.n_h*c.inv_u_energy;
+  }
+
+  //! T [K] as in EdotWithDerivative (at least t_min_rates) and dT/de at fixed
+  //! composition, zero where T is held at t_min_rates
+  KOKKOS_INLINE_FUNCTION static Real TemperatureWithDerivative(
+      const Real *y, const Real e, const Cell &c, const Substep &sub, Real *dT_de) {
+    const Real slope = c.u_energy*c.inv_n_h/
+                       Thermo::CvCold(y[IH2], c.s.x_he, sub.g.e, c.gamma);
+    const Real T_raw = e*slope;
+    *dT_de = (T_raw >= c.s.t_min_rates) ? slope : 0.0;
+    return Kokkos::fmax(T_raw, c.s.t_min_rates);
+  }
+
+  //! Collision partners of an ion ladder from the current y, with Full's species (GOW17
+  //! followed by the ladders): n_H, n_e (with the substep's CIE electrons), x_H+, x_H I
+  template <class Full = GOW17Network>
+  KOKKOS_INLINE_FUNCTION static ions::ChainCell MakeChainCell(const Real *y,
+                                                              const Cell &c,
+                                                              const Substep &sub) {
+    const Real x_e = Electrons<Full>(y) + sub.g.e_hot;
+    const Real x_hi = ElementBudget<Full, ELEM_H>(y, 1.0);
+    return ions::ChainCell{c.n_h, x_e*c.n_h, y[IH_PLUS], x_hi, c.u_time};
   }
 
   //! The hot::NCOL CIE values at T [K] (zero without a CIE table)
@@ -263,13 +306,15 @@ struct GOW17Network {
       const Real T = RawTemperature(y, e, g->e, c);
       if (T <= c.s.temp_hot0) {
         g->e = x_e0;
+        g->e_hot = 0.0;
         return;
       }
       Real v[hot::NCOL];
       CIEAt(c, T, v);
       const Real extra = Kokkos::fmax(0.0, v[hot::XE_HE] - x_he_ions) +
                          Kokkos::fmax(0.0, c.s.zg*v[hot::XE_METAL] - x_metal_ions);
-      g->e = x_e0 + hot::Weight<Real>(T, c.s.temp_hot0, c.s.temp_hot1)*extra;
+      g->e_hot = hot::Weight<Real>(T, c.s.temp_hot0, c.s.temp_hot1)*extra;
+      g->e = x_e0 + g->e_hot;
     }
   }
 
