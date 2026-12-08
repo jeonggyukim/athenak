@@ -481,6 +481,7 @@ struct NCRNetwork {
       return HeatCool{hc.heating, hc.cooling};
     }
     const Real n_h = c.n_h, x_e = y[IE], x_h2 = y[IH2], x_hi = sub.x_hi;
+    const Real x_hii = y[IH_PLUS];
     const Real n_hi = n_h*x_hi, n_h2 = n_h*x_h2, n_e = n_h*x_e;
     const Real k_ph_h2 = c.xi_diss_h2;
     // heating: cosmic rays, photoelectric, H2 formation on grains, UV pumping and
@@ -508,7 +509,7 @@ struct NCRNetwork {
     }
     if (c.s.nebular && T < c.s.temp_hot1) {
       other += terms::TermList<terms::NebularLines>::SumAnalytic(
-                   terms::NebularState<Real>{T, n_h, x_e, y[IH_PLUS], c.s.zg}, T, 0)
+                   terms::NebularState<Real>{T, n_h, x_e, x_hii, c.s.zg}, T, 0)
                    .cooling_other;
     }
     const terms::DustState<Real> ds{T, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
@@ -525,11 +526,11 @@ struct NCRNetwork {
                      terms::LymanAlphaState{x_hi, n_e}, T, 0).cooling_h;
     }
     if (c.s.h2_rovib_cooling) {
-      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*y[IH_PLUS], n_e};
+      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
       cooling += terms::H2RovibrationalAt(
           terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
-    cooling += terms::HIICooling::SumAnalytic(terms::IonizedState{n_h, x_e, y[IH_PLUS]}, T,
+    cooling += terms::HIICooling::SumAnalytic(terms::IonizedState{n_h, x_e, x_hii}, T,
                                               terms::HIIColumnContext{ncr::AlphaBHII(T)})
                    .cooling_h;
     const terms::CollisionalState<Real> cs{x_hi, x_h2, x_e, 0.0, sub.k_h2_h*n_h,
