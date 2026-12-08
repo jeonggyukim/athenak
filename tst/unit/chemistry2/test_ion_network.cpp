@@ -45,6 +45,8 @@ int main(int argc, char *argv[]) {
     rows = rows && Net::rows[n].name == chemistry2::NCRTabulated::rows[n].name;
   }
   static_assert(Net::ADOPTED[0] == -1 && Net::FIRST[0] == Net::APPENDED[0]);
+  // the core's MaxStep, Temperature and H2/H+ block are found, not silently dropped
+  static_assert(Net::MAX_STEP && Net::HAS_TEMPERATURE && Net::CUSTOM_UPDATE<Net::IH2>);
   static_assert(std::is_same_v<Net::UpdateOrder,
                                std::integer_sequence<int, Net::IH2, Net::ILADDER>>);
   static_assert(Net::IonRow<0>(1) == Net::ILADDER &&
