@@ -40,6 +40,7 @@
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
+#include "chemistry2/util/elements.hpp"
 #include "units/units.hpp"
 
 namespace chemistry2 {
@@ -103,8 +104,8 @@ struct GOW17Network {
     // parity with src/chemistry
     bool hii_cooling = false;
     // H2 rovibrational cooling: Moseley et al. (2021), zero above temp_hot1, as NCR; or
-    // the fits of src/chemistry (Glover 2015), for parity with it
-    bool h2_cooling_moseley = true;
+    // the Glover & Abel (2008) fits of src/chemistry, for parity with it
+    terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;
   };
 
   //! Read <chemistry2> GOW17_* keys; load the data files and build the rate table only
@@ -117,11 +118,8 @@ struct GOW17Network {
     s.temp_hot0 = pin->GetOrAddReal(b, "GOW17_temp_hot0", 2.0e4);
     s.temp_hot1 = pin->GetOrAddReal(b, "GOW17_temp_hot1", 3.5e4);
     s.zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
-    const std::string h2c = pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley");
-    if (h2c != "moseley" && h2c != "glover") {
-      throw std::runtime_error("GOW17_H2_cooling must be moseley or glover, not " + h2c);
-    }
-    s.h2_cooling_moseley = (h2c == "moseley");
+    s.h2_cooling = terms::ParseH2Cooling(
+        pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley"), "GOW17_H2_cooling");
     // the data files are read only when a GOW17 chemical network is the one selected
     const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0;
     if (s.he_coll_ion && selected) {
@@ -153,10 +151,10 @@ struct GOW17Network {
     const Real inf = Kokkos::Experimental::infinity_v<Real>;
     const Real zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
     return Settings{pin->GetOrAddReal(b, "GOW17_Z_d", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_xHe", 0.1),
-                    zg*pin->GetOrAddReal(b, "GOW17_xC", 1.6e-4),
-                    zg*pin->GetOrAddReal(b, "GOW17_xO", 3.2e-4),
-                    zg*pin->GetOrAddReal(b, "GOW17_xSi", 1.7e-6),
+                    pin->GetOrAddReal(b, "GOW17_xHe", ELEMENT_DATA[ELEM_HE].x_cold),
+                    zg*pin->GetOrAddReal(b, "GOW17_xC", ELEMENT_DATA[ELEM_C].x_cold),
+                    zg*pin->GetOrAddReal(b, "GOW17_xO", ELEMENT_DATA[ELEM_O].x_cold),
+                    zg*pin->GetOrAddReal(b, "GOW17_xSi", ELEMENT_DATA[ELEM_SI].x_cold),
                     pin->GetOrAddReal(b, "GOW17_temperature_min_rates", 1.0),
                     pin->GetOrAddReal(b, "GOW17_temperature_max_rates", inf),
                     pin->GetOrAddReal(b, "GOW17_temperature_max_heating", inf),
@@ -356,18 +354,14 @@ struct GOW17Network {
       const Real c_lya = Thermo::CoolingLya(g.h, n_e, T);
       cooling += c_lya;
       cooling_h += c_lya;
-      const Real vth = Kokkos::sqrt(2.*units::Units::k_boltzmann_cgs*T_cap/
-                                    units::Units::CO_mass_cgs);
-      const Real grad_eff = Kokkos::fmax(c.grad_v, vth/c.s.leff_co_max);
-      const Real n_co_eff = n_h*y[ICO]/grad_eff;
-      cooling += Thermo::CoolingCOR(y[ICO], n_hi, n_h2, n_e, T_cap, n_co_eff);
+      cooling += terms::TermList<terms::CORotational>::Sum<Real>(
+                     terms::COState<Real>{y[ICO], n_hi, n_h2, n_e, n_h, T_cap, c.grad_v,
+                                          c.s.leff_co_max})
+                     .cooling_other;
       if (c.s.h2_rovib_cooling) {
-        if (!c.s.h2_cooling_moseley) {
-          cooling += Thermo::CoolingH2(y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e,
-                                       T_cap);
-        } else if (T < c.s.temp_hot1) {
-          cooling += h2_moseley::Cooling(y[IH2], g.h, n_h, T_cap);
-        }
+        const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
+        cooling += terms::H2RovibrationalAt(
+            terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h, T_cap);
       }
       cooling += Thermo::CoolingRec(c.s.zd, T_cap, n_e, c.g0);
       cooling += Thermo::CoolingH2diss(g.h, y[IH2], r.k2[gow17::I2_H2_H],
@@ -391,22 +385,22 @@ struct GOW17Network {
     if (c.s.hot && T > c.s.temp_hot0) {
       Real v[hot::NCOL];
       CIEAt(c, T, v);
-      HotBlend<Real>(T, n_h*(v[hot::LAMBDA_HE] + c.s.zg*v[hot::LAMBDA_METAL]), c,
+      HotBlend<Real>(T, hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE],
+                                                v[hot::LAMBDA_METAL]), c,
                      cooling_h, &heating, &cooling);
     }
     return HeatCool{heating, cooling};
   }
 
-  //! Above temp_hot0 (Tigris form, smootherstep weight w): heating and the cooling
-  //! other than hydrogen's (cooling_h: Ly-alpha, H I collisional ionization) times
-  //! 1 - w, plus w times the CIE helium and metal cooling cie [erg s^-1 per H]
+  //! Above temp_hot0: hot::Blend on the cooling other than hydrogen's (cooling_h:
+  //! Ly-alpha, H I collisional ionization)
   template <class S>
   KOKKOS_INLINE_FUNCTION static void HotBlend(const S &T, const S &cie, const Cell &c,
                                               const S &cooling_h, S *heating,
                                               S *cooling) {
-    const S w = hot::Weight<S>(T, c.s.temp_hot0, c.s.temp_hot1);
-    *heating *= 1.0 - w;
-    *cooling = cooling_h + (1.0 - w)*(*cooling - cooling_h) + w*cie;
+    S other = *cooling - cooling_h;
+    hot::Blend<S>(T, c.s.temp_hot0, c.s.temp_hot1, cie, heating, &other);
+    *cooling = cooling_h + other;
   }
 
   //! edot in code units, and d(edot)/de at fixed species, from one dual-number pass
@@ -504,22 +498,16 @@ struct GOW17Network {
                       terms::LymanAlphaState{g.h, n_e}, tab, s_t, dw_t, gow17::C_LYA)
                       .cooling_h;
       cooling += cooling_h;
-      const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
-                                units::Units::CO_mass_cgs)*Ts_cap);
-      const S grad_eff = dual::fmax(vth*(1.0/c.s.leff_co_max), c.grad_v);
-      const S n_co_eff = (n_h*y[ICO])/grad_eff;
-      cooling += Thermo::CoolingCOR(y[ICO], n_hi, n_h2, n_e, Ts_cap, n_co_eff);
+      cooling += terms::TermList<terms::CORotational>::Sum<S>(
+                     terms::COState<S>{y[ICO], n_hi, n_h2, n_e, n_h, Ts_cap, c.grad_v,
+                                       c.s.leff_co_max})
+                     .cooling_other;
       if (c.s.h2_rovib_cooling) {
         const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
-        if (!c.s.h2_cooling_moseley) {
-          cooling += terms::TermList<terms::H2GloverAbel>::Sum<S>(h2s, tab, s_cap, dw_cap,
-                                                                  gow17::C_H2COOL)
-                         .cooling_other;
-        } else if (T < c.s.temp_hot1) {
-          cooling += terms::TermList<terms::H2Moseley>::Sum<S>(h2s, tab, s_cap, dw_cap,
-                                                               gow17::C_MOS)
-                         .cooling_other;
-        }
+        cooling += terms::TermList<terms::H2Rovibrational>::Sum<S>(
+                       terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
+                       s_cap, dw_cap, gow17::C_H2COOL)
+                       .cooling_other;
       }
       cooling += terms::TermList<terms::GrainRecCooling>::Sum<S>(
                      terms::DustState<S>{Ts_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
@@ -571,8 +559,8 @@ struct GOW17Network {
       }
     }
     if (c.s.hot && T > c.s.temp_hot0) {
-      const S cie = n_h*(col(gow17::C_CIE + hot::LAMBDA_HE) +
-                         c.s.zg*col(gow17::C_CIE + hot::LAMBDA_METAL));
+      const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
+                                         col(gow17::C_CIE + hot::LAMBDA_METAL));
       HotBlend<S>(Ts, cie, c, cooling_h, &heating, &cooling);
     }
     return HeatCoolT<S>{heating, cooling};

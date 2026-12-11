@@ -18,8 +18,11 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
+#include "abundances.hpp"
 
 namespace {
+
+using test_abund::X_HE;
 using Net = chemistry2::NCR;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
@@ -93,7 +96,7 @@ int main(int argc, char *argv[]) {
 
   // the blend, term by term, in one state at a source temperature inside the window
   // (row 20: log T 4.40) and one above it (row 40: log T 4.80)
-  Net::Settings base{1.0, 1.0, 0.1, 3.0e-17, true, true, t1, 5.7e-11, 3.086e20, true,
+  Net::Settings base{1.0, 1.0, X_HE, 3.0e-17, true, true, t1, 5.7e-11, 3.086e20, true,
                      false, 10.0, 0.0};
   base.table = chemistry2::ncr::BuildNCRTable();
   base.temp_hot0 = t0;
@@ -114,7 +117,7 @@ int main(int argc, char *argv[]) {
     y[Net::IH2] = 1.0e-8;
     y[Net::IH_PLUS] = 0.6;
     y[Net::IE] = 0.62;
-    const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, y[Net::IE], GAMMA)*T/
+    const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,y[Net::IE], GAMMA)*T/
                    U_ENERGY;
     auto eval = [&](const Net::Settings &s) {
       const Net::Cell c = Net::MakeCell(1.0, GAMMA, s, uf, in);
@@ -157,7 +160,7 @@ int main(int argc, char *argv[]) {
     double worst = 0.0;
     for (const Real T : {50.0, 800.0, 8.0e3, 1.9e4}) {
       Real y[Net::NSPEC] = {0.2, 0.01, 0.0102};
-      const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, y[Net::IE], GAMMA)*
+      const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,y[Net::IE], GAMMA)*
                      T/U_ENERGY;
       const Net::Cell cb = Net::MakeCell(1.0, GAMMA, no_cie, uf, in);
       const Net::Cell cc = Net::MakeCell(1.0, GAMMA, with_cie, uf, in);
@@ -180,7 +183,7 @@ int main(int argc, char *argv[]) {
       const Real T = c.s.table.grid.RowTemperature(s0.i0)*0.5 +
                      c.s.table.grid.RowTemperature(s0.i1)*0.5;
       Real y[Net::NSPEC] = {1e-12, 1.0 - 1e-6, 1.2};
-      const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, y[Net::IE], GAMMA)*
+      const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,y[Net::IE], GAMMA)*
                      T/U_ENERGY;
       const Net::Substep sub = Net::Prepare(y, e, c);
       const auto hd = Net::HeatCoolTable<d::Dual>(y, T, 1.0, c, sub);

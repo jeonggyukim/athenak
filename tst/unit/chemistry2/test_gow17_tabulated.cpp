@@ -19,8 +19,14 @@
 #include "athena.hpp"
 #include "check.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
+#include "abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_HE;
+using test_abund::X_O;
+using test_abund::X_SI;
 using Tab = chemistry2::GOW17;
 using Ana = chemistry2::GOW17Analytic;
 constexpr int NSPEC = Tab::NSPEC;
@@ -71,10 +77,10 @@ int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
   const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  Tab::Settings st{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
+  Tab::Settings st{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                    3.0e20, true, false};
   st.table = chemistry2::gow17::BuildGOW17Table(false);
-  const Ana::Settings sa{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
+  const Ana::Settings sa{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                          3.0e20, true, false};
   std::vector<double> dc, dd, de;
   std::uniform_real_distribution<double> u(0.0, 1.0);
@@ -83,8 +89,8 @@ int main(int argc, char *argv[]) {
     const Real xi = LogU(1.0e-17, 1.0e-15), T = LogU(10.0, 1.0e6);
     Real y[NSPEC] = {};
     y[Tab::IHE_PLUS] = 0.1*u(rng)*u(rng);
-    y[Tab::IC_PLUS] = 1.6e-4*u(rng);
-    y[Tab::ICO] = (1.6e-4 - y[Tab::IC_PLUS])*u(rng);
+    y[Tab::IC_PLUS] = X_C*u(rng);
+    y[Tab::ICO] = (X_C - y[Tab::IC_PLUS])*u(rng);
     y[Tab::IHCO_PLUS] = 1e-9*u(rng);
     y[Tab::ICHX] = 1e-8*u(rng);
     y[Tab::IOHX] = 1e-7*u(rng);
@@ -93,10 +99,10 @@ int main(int argc, char *argv[]) {
     y[Tab::IH2_PLUS] = 1e-10*u(rng);
     y[Tab::IH3_PLUS] = 1e-9*u(rng);
     y[Tab::IO_PLUS] = 1e-6*u(rng);
-    y[Tab::ISI_PLUS] = 1.7e-6*u(rng);
+    y[Tab::ISI_PLUS] = X_SI*u(rng);
     Real x_e = 0.0;
     for (int s = 0; s < NSPEC; ++s) x_e += Tab::rows[s].charge*y[s];
-    const Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], 0.1, x_e, GAMMA)*T/
+    const Real e = n_h*chemistry2::Thermo::CvCold(y[Tab::IH2], X_HE,x_e, GAMMA)*T/
                    U_ENERGY;
     const Tab::Cell ct = MakeCell<Tab>(st, n_h, g0, xi);
     const Ana::Cell ca = MakeCell<Ana>(sa, n_h, g0, xi);

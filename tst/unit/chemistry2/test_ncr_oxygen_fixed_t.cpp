@@ -20,8 +20,11 @@
 #include "check.hpp"
 #include "chemistry2/network/ncr/ncr_oxygen.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "abundances.hpp"
 
 namespace {
+
+using test_abund::X_HE;
 using Net = chemistry2::NCROxygen<2>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
@@ -67,7 +70,7 @@ int main(int argc, char *argv[]) {
     // the species updates alone, at e set to T each step (no energy update): 2000 steps
     // limited by MaxStep, up to 0.1 Myr each
     for (int step = 0; step < 2000; ++step) {
-      const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], 0.1, y[Net::IE], GAMMA)*
+      const Real e = n_h*chemistry2::Thermo::CvCold(y[Net::IH2], X_HE,y[Net::IE], GAMMA)*
                      T/U_ENERGY;
       const Net::Substep sub = Net::Prepare(y, e, c);
       const Real h = Kokkos::fmin(0.1, Net::MaxStep(si.dt_sub_frac, y, e, c, sub));

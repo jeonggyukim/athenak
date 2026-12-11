@@ -15,7 +15,7 @@
 //!   free-electron update with the new abundances. The substep is limited by the
 //!   absolute rates of change of x_H2 and x_H+, as in Tigris. Heating and cooling use
 //!   the terms shared with GOW17 (thermo.hpp) and the NCR terms (ionized.hpp,
-//!   h2_cooling_moseley.hpp); above temp_hot0 they hand over to the CIE table
+//!   H2Rovibrational, Moseley or Glover by NCR_H2_cooling); above temp_hot0 they hand over to the CIE table
 //!   (hot_gas.hpp).
 
 #include <array>
@@ -43,6 +43,7 @@
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
+#include "chemistry2/util/elements.hpp"
 #include "chemistry2/util/row_table.hpp"
 #include "units/units.hpp"
 
@@ -78,6 +79,7 @@ struct NCRNetwork {
     RowTable table;              // NCR rate table (TABLE only)
     bool case_a = false;         // H+ recombination: case A instead of B (as Cloudy CIE)
     bool nebular = true;         // nebular line fit; off when ion ladders cool by line
+    terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;  // H2 rovibrational model
     Real temp_hot0 = ncr::TEMP_HOT0;  // hot-gas window [temp_hot0, temp_hot1] [K]
     hot::CIETable cie;           // CIE helium and metal terms (analytic path only; the
                                  // table path reads them from gow17::C_CIE columns)
@@ -94,6 +96,8 @@ struct NCRNetwork {
   //! the rate table only when an NCR network is selected
   static Settings ReadSettings(ParameterInput *pin, const std::string &b) {
     Settings s = ReadValues(pin, b);
+    s.h2_cooling = terms::ParseH2Cooling(
+        pin->GetOrAddString(b, "NCR_H2_cooling", "moseley"), "NCR_H2_cooling");
     s.temp_hot0 = pin->GetOrAddReal(b, "NCR_temp_hot0", ncr::TEMP_HOT0);
     s.cool_hyd_cie = pin->GetOrAddBoolean(b, "NCR_cool_hyd_cie", false);
     const std::string ci = pin->GetOrAddString(b, "NCR_coll_ion_HI", "janev");
@@ -130,7 +134,7 @@ struct NCRNetwork {
   static Settings ReadValues(ParameterInput *pin, const std::string &b) {
     return Settings{pin->GetOrAddReal(b, "NCR_Z_d", 1.0),
                     pin->GetOrAddReal(b, "NCR_Z_g", 1.0),
-                    pin->GetOrAddReal(b, "NCR_xHe", 0.1),
+                    pin->GetOrAddReal(b, "NCR_xHe", ELEMENT_DATA[ELEM_HE].x_cold),
                     pin->GetOrAddReal(b, "NCR_kgr_H2", 3.0e-17),
                     pin->GetOrAddBoolean(b, "NCR_kgr_H2_flag", true),
                     pin->GetOrAddBoolean(b, "NCR_CRPhotC_flag", true),
@@ -282,7 +286,7 @@ struct NCRNetwork {
     const Real k1620 = 1e-14*c.s.zd, k1622 = 1e-14*c.s.zd, k1621 = 1e-9;
     const Real k1619 = tc.k1619;
     const Real phi_s = (1.0 - x_e/ncr::X_EL_MAX)*0.67/(1.0 + x_e/0.05);
-    const Real x_s = 5.3e-6*c.s.zg;
+    const Real x_s = ncr::X_S_STD*c.s.zg;
     const Real a = k1619*(1.0 + k1621/k1622*x_s);
     const Real b = k1620 + k1621*x_s;
     return 2.0*x_h2*(Kokkos::sqrt(b*b + 4.0*a*c.xi_cr*(1.0 + phi_s)*c.inv_n_h) - b)/
@@ -490,10 +494,10 @@ struct NCRNetwork {
     other += Thermo::CoolingCI(sub.x_ci, n_hi, n_h2, n_e, T);
     other += Thermo::CoolingOI(sub.x_oi, n_hi, n_h2, n_e, T);
     if (sub.x_co > 0.0) {
-      const Real vth = Kokkos::sqrt(2.*units::Units::k_boltzmann_cgs*T/
-                                    units::Units::CO_mass_cgs);
-      const Real grad_eff = Kokkos::fmax(c.grad_v, vth/c.s.leff_co_max);
-      other += Thermo::CoolingCOR(sub.x_co, n_hi, n_h2, n_e, T, n_h*sub.x_co/grad_eff);
+      other += terms::TermList<terms::CORotational>::Sum<Real>(
+                   terms::COState<Real>{sub.x_co, n_hi, n_h2, n_e, n_h, T, c.grad_v,
+                                        c.s.leff_co_max})
+                   .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {
       other += ionized::CoolingNebular(x_e, y[IH_PLUS], n_h, T, c.s.zg);
@@ -506,36 +510,28 @@ struct NCRNetwork {
     // free-free, H2 collisional dissociation, H I collisional ionization
     Real cooling = 0.0;
     if (T > 3.0e3) cooling += Thermo::CoolingLya(x_hi, n_e, T);
-    if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {
-      cooling += h2_moseley::Cooling(x_h2, x_hi, n_h, T);
+    if (c.s.h2_rovib_cooling) {
+      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*y[IH_PLUS], n_e};
+      cooling += terms::H2RovibrationalAt(
+          terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
     cooling += ionized::CoolingHII(x_e, y[IH_PLUS], n_h, T, ncr::AlphaBHII(T));
     cooling += Thermo::CoolingH2diss(x_hi, x_h2, sub.k_h2_h*n_h, sub.k_h2_h2*n_h);
     cooling += Thermo::CoolingHIion(x_hi, x_e, sub.k_coll_hi*n_h);
     // hot gas: blend toward the CIE helium and metal (and optionally hydrogen) cooling
     if (T > c.s.temp_hot0) {
-      Real lam = 0.0;
+      Real cie = 0.0;
       if (c.s.cie.n > 0) {
         Real v[hot::NCOL];
         c.s.cie.Eval(T, v);
-        lam = v[hot::LAMBDA_HE] + c.s.zg*v[hot::LAMBDA_METAL];
+        cie = hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE], v[hot::LAMBDA_METAL]);
         if (c.s.cool_hyd_cie) HotHydrogen<Real>(T, n_h*v[hot::LAMBDA_H], c, &cooling);
       }
-      HotBlend<Real>(T, n_h*lam, c, &heating, &other);
+      hot::Blend<Real>(T, c.s.temp_hot0, c.s.temp_hot1, cie, &heating, &other);
     }
     return HeatCool{heating, cooling + other};
   }
 
-  //! Above temp_hot0: heating and the non-hydrogen cold-gas cooling times 1 - w, plus
-  //! w times the CIE helium and metal cooling cie [erg s^-1 per H]
-  template <class S>
-  KOKKOS_INLINE_FUNCTION static void HotBlend(const S &T, const S &cie, const Cell &c,
-                                              S *heating, S *other) {
-    if (dual::Value(T) <= c.s.temp_hot0) return;
-    const S w = hot::Weight<S>(T, c.s.temp_hot0, c.s.temp_hot1);
-    *heating *= 1.0 - w;
-    *other = (1.0 - w)*(*other) + w*cie;
-  }
 
   //! Above temp_hot0: the hydrogen cooling times 1 - w plus w times the CIE hydrogen
   //! cooling cie [erg s^-1 per H]
@@ -620,17 +616,16 @@ struct NCRNetwork {
                    terms::H2HeatState<S>{x_hi, x_h2, n_h, kgr_n, k_ph_h2}, tab, s_t, dw,
                    gow17::C_H2GEFF).heating;
     // cooling: fine-structure lines from GOW17's columns
-    // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (HotBlend)
+    // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (hot::Blend)
     const terms::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,
                                        n_h2,      n_e,      true};
     S other =
         terms::FineStructure::Sum<S>(fs, tab, s_t, dw, gow17::C_CII).cooling_other;
     if (sub.x_co > 0.0) {
-      const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
-                                units::Units::CO_mass_cgs)*Ts);
-      const S grad_eff = dual::fmax(vth*(1.0/c.s.leff_co_max), c.grad_v);
-      const S n_co_eff = (n_h*sub.x_co)/grad_eff;
-      other += Thermo::CoolingCOR(sub.x_co, n_hi, n_h2, n_e, Ts, n_co_eff);
+      other += terms::TermList<terms::CORotational>::Sum<S>(
+                   terms::COState<S>{sub.x_co, n_hi, n_h2, n_e, n_h, Ts, c.grad_v,
+                                     c.s.leff_co_max})
+                   .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {  // nebular lines
       other += terms::TermList<terms::NebularLines>::Sum<S>(
@@ -650,12 +645,11 @@ struct NCRNetwork {
                      terms::LymanAlphaState{x_hi, n_e}, tab, s_t, dw, gow17::C_LYA)
                      .cooling_h;
     }
-    if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {  // Moseley et al. (2021)
-      // hydrogen sum: NCR keeps H2 cooling out of the hot-gas blend; Moseley reads
-      // only x_H2, n_HI, n_H2
-      cooling += terms::TermList<terms::H2Moseley>::Sum<S>(
-                     terms::H2CoolState{x_h2, n_hi, n_h2, 0.0, 0.0, 0.0}, tab, s_t, dw,
-                     gow17::C_MOS)
+    if (c.s.h2_rovib_cooling) {  // hydrogen sum: kept out of the hot-gas blend
+      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
+      cooling += terms::TermList<terms::H2Rovibrational>::Sum<S>(
+                     terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
+                     s_t, dw, gow17::C_H2COOL)
                      .cooling_other;
     }
     cooling += terms::HIICooling::Sum<S>(terms::IonizedState{n_h, x_e, x_hii}, tab, s_t,
@@ -682,12 +676,12 @@ struct NCRNetwork {
     cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
     cooling += terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
     if (T > c.s.temp_hot0) {
-      const S cie = n_h*(col(gow17::C_CIE + hot::LAMBDA_HE) +
-                         c.s.zg*col(gow17::C_CIE + hot::LAMBDA_METAL));
+      const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
+                                         col(gow17::C_CIE + hot::LAMBDA_METAL));
       if (c.s.cool_hyd_cie) {
         HotHydrogen<S>(Ts, n_h*col(gow17::C_CIE + hot::LAMBDA_H), c, &cooling);
       }
-      HotBlend<S>(Ts, cie, c, &heating, &other);
+      hot::Blend<S>(Ts, c.s.temp_hot0, c.s.temp_hot1, cie, &heating, &other);
     }
     return HeatCoolT<S>{heating, cooling + other};
   }

@@ -23,6 +23,7 @@
 #include "chemistry2/network/network_config.hpp"
 #include "chemistry2/network/species_table.hpp"
 #include "chemistry2/util/code_units.hpp"
+#include "chemistry2/util/elements.hpp"
 #include "units/units.hpp"
 
 namespace chemistry2 {
@@ -43,7 +44,7 @@ struct H2 {
 
   static constexpr Real K_GR = 3.0e-17;      // H2 formation on grains [cm^3 s^-1]
   static constexpr Real K_CR = 3.0*2.0e-16;  // H2 destruction by cosmic rays [s^-1]
-  static constexpr Real X_HE = 0.1;
+  static constexpr Real X_HE = ELEMENT_DATA[ELEM_HE].x_cold;
   static constexpr Real ALPHA_GD = 3.2e-34;  // gas-dust coupling, DESPOTIC
   static constexpr Real T_FLOOR = 1.0;       // no cooling below [K]
 

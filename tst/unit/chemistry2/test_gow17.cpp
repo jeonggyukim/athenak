@@ -26,8 +26,14 @@
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/solvers/kokkos_bdf.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_HE;
+using test_abund::X_O;
+using test_abund::X_SI;
 
 using New = chemistry2::GOW17Analytic;  // same fits as src/chemistry, no table
 using Old = chemistry::GOW17Network;
@@ -69,10 +75,10 @@ State Draw(const Real t_min = 10.0) {
       total -= s.y[i];
     }
   };
-  split(0.1, {New::IHE_PLUS});
-  split(1.7e-6, {New::ISI_PLUS});
-  split(1.6e-4, {New::IC_PLUS, New::ICO, New::ICHX, New::IHCO_PLUS});
-  split(3.2e-4 - s.y[New::ICO] - s.y[New::IHCO_PLUS], {New::IO_PLUS, New::IOHX});
+  split(X_HE, {New::IHE_PLUS});
+  split(X_SI, {New::ISI_PLUS});
+  split(X_C, {New::IC_PLUS, New::ICO, New::ICHX, New::IHCO_PLUS});
+  split(X_O - s.y[New::ICO] - s.y[New::IHCO_PLUS], {New::IO_PLUS, New::IOHX});
   const Real h_left = 1.0 - s.y[New::IOHX] - s.y[New::ICHX] - s.y[New::IHCO_PLUS];
   s.y[New::IH2] = 0.5*h_left*u(rng);
   split(h_left - 2*s.y[New::IH2], {New::IH_PLUS});
@@ -81,7 +87,7 @@ State Draw(const Real t_min = 10.0) {
   const Real T = LogU(t_min, 1.0e4);
   Real x_e = 0.0;
   for (int n = 0; n < NSPEC; ++n) x_e += New::rows[n].charge*s.y[n];
-  const Real cv = chemistry2::Thermo::CvCold(s.y[New::IH2], 0.1, x_e, GAMMA);
+  const Real cv = chemistry2::Thermo::CvCold(s.y[New::IH2], X_HE,x_e, GAMMA);
   s.e = s.n_h*cv*T/U_ENERGY;
   return s;
 }
@@ -93,10 +99,10 @@ chemistry::GOW17Settings OldSettings() {
   s.isothermal = false;
   s.isothermal_temperature = 0.0;
   s.zd = 1.0;
-  s.xHe = 0.1;
-  s.xC = 1.6e-4;
-  s.xO = 3.2e-4;
-  s.xSi = 1.7e-6;
+  s.xHe = X_HE;
+  s.xC = X_C;
+  s.xO = X_O;
+  s.xSi = X_SI;
   s.temperature_min_rates = 1.0;
   s.temperature_max_rates = Kokkos::Experimental::infinity_v<Real>;
   s.temperature_max_heating = Kokkos::Experimental::infinity_v<Real>;
@@ -114,10 +120,10 @@ chemistry::GOW17Settings OldSettings() {
 
 New::Settings NewSettings() {
   const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  New::Settings s{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
+  New::Settings s{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                   3.0e20, h2_rovib_cooling, false};
   s.he_coll_ion = false;         // not in src/chemistry
-  s.h2_cooling_moseley = false;  // not in src/chemistry
+  s.h2_cooling = chemistry2::terms::H2Cooling::GLOVER;  // as src/chemistry
   return s;
 }
 
@@ -212,8 +218,8 @@ int main(int argc, char *argv[]) {
   // transients of other species can be off by large factors after short solves.
   // Measured 7.1e-2 (median species), 55 (max species), 1.4 (energy), 2026-12-08.
   constexpr double TOL_MEDIAN = 0.15, TOL_MAX = 100.0, TOL_E = 2.0;
-  constexpr Real X_ELEM[NSPEC] = {0.1, 3.2e-4, 1.6e-4, 1.6e-4, 1.6e-4, 1.6e-4,
-                                  1.0, 1.0, 1.0, 1.0, 3.2e-4, 1.7e-6};
+  constexpr Real X_ELEM[NSPEC] = {X_HE, X_O, X_C, X_C, X_C, X_C,
+                                  1.0, 1.0, 1.0, 1.0, X_O, X_SI};
   {
     constexpr int N_LONG = 50;
     double dy[N_LONG], max_e = 0.0, worst_c = 0.0, worst_o = 0.0;
@@ -239,9 +245,9 @@ int main(int argc, char *argv[]) {
       max_e = std::fmax(max_e, RelDiff(e, eb, 1e-300));
       // carriers never exceed the element totals
       worst_c = std::fmax(worst_c, (y[New::IC_PLUS] + y[New::ICHX] + y[New::ICO] +
-                                    y[New::IHCO_PLUS])/1.6e-4 - 1.0);
+                                    y[New::IHCO_PLUS])/X_C - 1.0);
       worst_o = std::fmax(worst_o, (y[New::IO_PLUS] + y[New::IOHX] + y[New::ICO] +
-                                    y[New::IHCO_PLUS])/3.2e-4 - 1.0);
+                                    y[New::IHCO_PLUS])/X_O - 1.0);
     }
     std::sort(dy, dy + N_LONG);
     std::printf("  semi-implicit vs BDF (dt 1e-4-1 Myr): median species %.2e, max %.2e, "

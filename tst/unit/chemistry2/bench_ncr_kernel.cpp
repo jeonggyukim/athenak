@@ -21,8 +21,14 @@
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_HE;
+using test_abund::X_O;
+using test_abund::X_SI;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
 
@@ -44,15 +50,15 @@ int main(int argc, char *argv[]) {
       h(c, 0) = std::pow(10.0, 1.0 + 3.0*u(rng));
       h(c, 1) = 0.5*u(rng);
       h(c, 2) = (1.0 - 2*h(c, 1))*u(rng)*u(rng);
-      h(c, 3) = 1.6e-4*u(rng);
+      h(c, 3) = X_C*u(rng);
     }
     Kokkos::deep_copy(state, h);
   }
   const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  G::Settings sg{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9, 3.0e20,
+  G::Settings sg{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9, 3.0e20,
                  true, false};
   sg.table = chemistry2::gow17::BuildGOW17Table(false);
-  N::Settings sn{1.0, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
+  N::Settings sn{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
                  true, false, 10.0, 0.0};
   sn.table = chemistry2::ncr::BuildNCRTable();
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
@@ -83,10 +89,10 @@ int main(int argc, char *argv[]) {
     y[G::IH2] = state(c, 1);
     y[G::IH_PLUS] = state(c, 2);
     y[G::IC_PLUS] = state(c, 3);
-    y[G::ICO] = 1.6e-4 - state(c, 3);
+    y[G::ICO] = X_C - state(c, 3);
     Real x_e = 0.0;
     for (int s = 0; s < NG; ++s) x_e += G::rows[s].charge*y[s];
-    Real e = n_h*chemistry2::Thermo::CvCold(y[G::IH2], 0.1, x_e, GAMMA)*state(c, 0)/
+    Real e = n_h*chemistry2::Thermo::CvCold(y[G::IH2], X_HE,x_e, GAMMA)*state(c, 0)/
              U_ENERGY;
     const G::Cell cell = G::MakeCell(1.0, GAMMA, sg, uf, in);
     nsub(c) = chemistry2::SemiImplicit<G>::Solve(si, cell, 0.0, dt, y, e);
@@ -97,7 +103,7 @@ int main(int argc, char *argv[]) {
     y[N::IH2] = state(c, 1);
     y[N::IH_PLUS] = state(c, 2);
     y[N::IE] = state(c, 2) + state(c, 3);
-    Real e = n_h*chemistry2::Thermo::CvCold(y[N::IH2], 0.1, y[N::IE], GAMMA)*
+    Real e = n_h*chemistry2::Thermo::CvCold(y[N::IH2], X_HE,y[N::IE], GAMMA)*
              state(c, 0)/U_ENERGY;
     const N::Cell cell = N::MakeCell(1.0, GAMMA, sn, uf, in);
     nsub(c) = chemistry2::SemiImplicit<N>::Solve(si, cell, 0.0, dt, y, e);

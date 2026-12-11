@@ -26,8 +26,14 @@
 #include "ode_solvers/semi_implicit.hpp"
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
+#include "abundances.hpp"
 
 namespace {
+
+using test_abund::X_C;
+using test_abund::X_HE;
+using test_abund::X_O;
+using test_abund::X_SI;
 using New = chemistry2::GOW17;
 using Old = chemistry::GOW17Network;
 constexpr int NSPEC = New::NSPEC;
@@ -61,16 +67,16 @@ int main(int argc, char *argv[]) {
           for (int i = 0; i < 3; ++i) w0_h(c, IDN, k, j, i) = 1.0;
       Real y[NSPEC] = {};
       y[New::IHE_PLUS] = 0.1*u(rng)*u(rng);
-      y[New::IC_PLUS] = 1.6e-4*u(rng);
-      y[New::ICO] = (1.6e-4 - y[New::IC_PLUS])*u(rng);
+      y[New::IC_PLUS] = X_C*u(rng);
+      y[New::ICO] = (X_C - y[New::IC_PLUS])*u(rng);
       y[New::IH2] = 0.5*u(rng);
       y[New::IH_PLUS] = (1.0 - 2*y[New::IH2])*u(rng)*u(rng);
       y[New::IO_PLUS] = 1e-6*u(rng);
-      y[New::ISI_PLUS] = 1.7e-6*u(rng);
+      y[New::ISI_PLUS] = X_SI*u(rng);
       Real x_e = 0.0;
       for (int s = 0; s < NSPEC; ++s) x_e += New::rows[s].charge*y[s];
       const Real T = std::pow(10.0, 1.0 + 3.0*u(rng));
-      const Real cv = chemistry2::Thermo::CvCold(y[New::IH2], 0.1, x_e, GAMMA);
+      const Real cv = chemistry2::Thermo::CvCold(y[New::IH2], X_HE,x_e, GAMMA);
       for (int s = 0; s < NSPEC; ++s) init_h(c, s) = y[s];
       init_h(c, NSPEC) = n_h*cv*T/U_ENERGY;
     }
@@ -94,7 +100,7 @@ int main(int argc, char *argv[]) {
   Kokkos::View<int*> nsub("nsub", n);
 
   chemistry::GOW17Settings so{};
-  so.zd = 1.0; so.xHe = 0.1; so.xC = 1.6e-4; so.xO = 3.2e-4; so.xSi = 1.7e-6;
+  so.zd = 1.0; so.xHe = X_HE; so.xC = X_C; so.xO = X_O; so.xSi = X_SI;
   so.temperature_min_rates = 1.0;
   so.temperature_max_rates = Kokkos::Experimental::infinity_v<Real>;
   so.temperature_max_heating = Kokkos::Experimental::infinity_v<Real>;
@@ -104,7 +110,7 @@ int main(int argc, char *argv[]) {
   so.H2_rovib_cooling = true;
   so.velocity_cgs = 1.0; so.length_cgs = 1.0; so.three_d = true; so.multi_d = true;
   const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  New::Settings sn{1.0, 0.1, 1.6e-4, 3.2e-4, 1.7e-6, 1.0, inf, inf, 1.0, 1.0e9,
+  New::Settings sn{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
                    3.0e20, true, false};
   sn.table = chemistry2::gow17::BuildGOW17Table(false);
   const ode_solvers::SemiImplicitSettings s_old{0.1, 1.0e-12, nsub_max, true};

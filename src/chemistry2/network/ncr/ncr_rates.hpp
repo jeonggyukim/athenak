@@ -10,12 +10,14 @@
 //!        photchem (src/photchem/ncr_rates.hpp).
 
 #include "athena.hpp"
+#include "chemistry2/util/elements.hpp"
 
 namespace chemistry2 {
 namespace ncr {
 
-constexpr Real X_C_STD = 1.6e-4;              // C per H at Z_g = 1
-constexpr Real X_O_STD = 3.2e-4;              // O per H at Z_g = 1
+constexpr Real X_C_STD = ELEMENT_DATA[ELEM_C].x_cold;  // C per H at Z_g = 1
+constexpr Real X_O_STD = ELEMENT_DATA[ELEM_O].x_cold;  // O per H at Z_g = 1
+constexpr Real X_S_STD = ELEMENT_DATA[ELEM_S].x_cold;  // S per H at Z_g = 1
 constexpr Real X_EL_MAX = 1.2006199779862501;  // largest free-electron fraction
 constexpr Real TEMP_HOT0 = 2.0e4;             // [K], grain recombination blend
 constexpr Real TEMP_HOT1 = 3.5e4;             // [K]
