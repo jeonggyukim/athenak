@@ -42,9 +42,9 @@ int main(int argc, char *argv[]) {
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
   // Z_d = 1e-10: grain-assisted recombination off, as in the Cloudy model (no grains);
   // NCR divides by Z_d (x_e,mol, the CO critical density), so not 0
-  Net::Settings st{{1.0e-10, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
-                    true, false, 10.0, 0.0}, chemistry2::RowTable(),
-                   chemistry2::ions::IonCoolingTable()};
+  Net::Settings st{};
+  st.base.zd = 1.0e-10;
+  st.base.x_he = 0.1;
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);  // as Net::ReadSettings
   // arguments (for the Cloudy comparison): case_a, voronov (H I collisional ionization)
   bool voronov = false;

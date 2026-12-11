@@ -1,22 +1,24 @@
-#ifndef CHEMISTRY2_THERMO_TERMS_IONIZED_TERMS_HPP_
-#define CHEMISTRY2_THERMO_TERMS_IONIZED_TERMS_HPP_
+#ifndef CHEMISTRY2_THERMO_PROCESSES_IONIZED_HPP_
+#define CHEMISTRY2_THERMO_PROCESSES_IONIZED_HPP_
 //========================================================================================
 // AthenaXXX astrophysical plasma code
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file ionized_terms.hpp
-//! \brief Cooling terms of ionized gas for TermList
+//! \file ionized.hpp
+//! \brief Cooling processes of ionized gas for ProcessList: H+ free-free and
+//!        recombination, and the nebular metal-line fit. Line cooling of tracked metal
+//!        ions is in ions/ion_cooling.hpp (summed by IonNetwork::IonCooling).
 
 #include <type_traits>
 
 #include "chemistry2/thermo/ionized.hpp"
-#include "chemistry2/thermo/terms/term_list.hpp"
+#include "chemistry2/thermo/processes/process_list.hpp"
 
 namespace chemistry2 {
-namespace terms {
+namespace processes {
 
-//! State read by the ionized-gas terms
+//! State read by the ionized-gas processes
 struct IonizedState {
   Real n_h, x_e, x_hii;
 };
@@ -55,7 +57,7 @@ struct HIIRecombination {
   }
 };
 
-//! State read by the nebular term; T carries d/dT when S is dual
+//! State read by the nebular process; T carries d/dT when S is dual
 template <class S>
 struct NebularState {
   S T;  // [K]
@@ -81,9 +83,9 @@ struct NebularLines {
 };
 
 //! Free-free and recombination cooling of H+, in this column order
-using HIICooling = TermList<HIIFreeFree, HIIRecombination>;
+using HIICooling = ProcessList<HIIFreeFree, HIIRecombination>;
 
-}  // namespace terms
+}  // namespace processes
 }  // namespace chemistry2
 
-#endif  // CHEMISTRY2_THERMO_TERMS_IONIZED_TERMS_HPP_
+#endif  // CHEMISTRY2_THERMO_PROCESSES_IONIZED_HPP_

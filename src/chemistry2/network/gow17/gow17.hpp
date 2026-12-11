@@ -12,17 +12,20 @@
 //!
 //!   Ions made by ionizing an unstored neutral are written in reservoir form,
 //!   dx+/dt = a (x0 + x+) + C' - (a + D) x+, so that backward Euler also steps the
-//!   neutral by backward Euler. CO and HCO+ are updated together (Update<ICO>).
+//!   neutral by backward Euler. H+ and H2 are updated together, with H3+
+//!   (Update<IH_PLUS>), and so are CO and HCO+ (Update<ICO>).
 
 #include <array>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "athena.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
+#include "chemistry2/ions/cie_generator.hpp"
 #include "chemistry2/ions/stage_chain.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/ions/rates/ion_threshold.hpp"
@@ -33,11 +36,11 @@
 #include "chemistry2/thermo/dust.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
-#include "chemistry2/thermo/terms/atomic_terms.hpp"
-#include "chemistry2/thermo/terms/dust_terms.hpp"
-#include "chemistry2/thermo/terms/heating_terms.hpp"
-#include "chemistry2/thermo/terms/ionized_terms.hpp"
-#include "chemistry2/thermo/terms/molecular_terms.hpp"
+#include "chemistry2/thermo/processes/atomic.hpp"
+#include "chemistry2/thermo/processes/dust.hpp"
+#include "chemistry2/thermo/processes/heating.hpp"
+#include "chemistry2/thermo/processes/ionized.hpp"
+#include "chemistry2/thermo/processes/molecular.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -45,6 +48,14 @@
 #include "units/units.hpp"
 
 namespace chemistry2 {
+
+//! A species list with tracked ion stages (IonNetwork), whose metal charge leaves the
+//! core's hot-gas top-up
+template <class Full, class = void>
+struct HasTrackedCharge : std::false_type {};
+template <class Full>
+struct HasTrackedCharge<Full, std::void_t<decltype(Full::TrackedMetalCharge(
+                                  std::declval<const Real *>()))>> : std::true_type {};
 
 //! TABLE: temperature-only coefficients from the rate table (<chemistry2>/tabulated =
 //! true, the default), or from the analytic fits (tabulated = false, for comparisons
@@ -76,19 +87,32 @@ struct GOW17Network {
   static_assert(SpeciesIndex(rows, "HCO+") == IHCO_PLUS);
   static_assert(SpeciesIndex(rows, "Si+") == ISI_PLUS);
 
-  // He+ feeds H+, C+ and O+; H3+ before the ions it creates; CHx, OHx and HCO+ are
-  // updated with CO; H2+ after H2, so that it matches the new H2.
-  using UpdateOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH3_PLUS, IH_PLUS,
-                                            IO_PLUS, IC_PLUS, ICO, IH2, IH2_PLUS>;
+  // He+ feeds H+, C+ and O+; H+ and H2 are updated together (Update<IH_PLUS>), which
+  // also updates H3+ before or after them (Settings::h3p); CHx and OHx before CO; HCO+
+  // is updated with CO; H2+ last, so that it matches the new H2.
+  using UpdateOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH_PLUS, IO_PLUS,
+                                            IC_PLUS, ICHX, IOHX, ICO, IH2_PLUS>;
   using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX>;
+  //! Where Update<IH_PLUS> updates H3+: after the H+/H2 block, before it, both, or
+  //! before it only where H is ionized within the substep
+  enum class H3pPosition { AFTER, BEFORE, TWICE, SWITCHED };
 
   struct Settings {
-    Real zd, x_he, x_c, x_o, x_si;
-    Real t_min_rates, t_max_rates, t_max_heating, t_min_cooling, t_max_cooling_nm;
-    Real leff_co_max;     // maximum effective length for CO cooling [cm]
-    bool h2_rovib_cooling;
-    bool kgr_h2_const;
-    RowTable table;       // temperature-only coefficients (TABLE only)
+    // defaults match the <chemistry2> keys read by ReadValues
+    Real zd = 1.0;
+    Real x_he = ELEMENT_DATA[ELEM_HE].x_cold;
+    Real x_c = ELEMENT_DATA[ELEM_C].x_cold;
+    Real x_o = ELEMENT_DATA[ELEM_O].x_cold;
+    Real x_si = ELEMENT_DATA[ELEM_SI].x_cold;
+    Real t_min_rates = 1.0;
+    Real t_max_rates = Kokkos::Experimental::infinity_v<Real>;
+    Real t_max_heating = Kokkos::Experimental::infinity_v<Real>;
+    Real t_min_cooling = 1.0;
+    Real t_max_cooling_nm = 1.0e9;
+    Real leff_co_max = 3.0e20;  // maximum effective length for CO cooling [cm]
+    bool h2_rovib_cooling = true;
+    bool kgr_h2_const = false;
+    RowTable table;             // temperature-only coefficients (TABLE only)
     // gas-dust collisional exchange, at a fixed dust temperature [K]; alpha_gd <= 0
     // selects Hollenbach & McKee (1989)
     bool dust_cooling = false;
@@ -108,7 +132,11 @@ struct GOW17Network {
     bool hii_cooling = false;
     // H2 rovibrational cooling: Moseley et al. (2021), zero above temp_hot1, as NCR; or
     // the Glover & Abel (2008) fits of src/chemistry, for parity with it
-    terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;
+    processes::H2Cooling h2_cooling = processes::H2Cooling::MOSELEY;
+    H3pPosition h3p = H3pPosition::TWICE;  // where Update<IH_PLUS> updates H3+
+    // constant Lyman-continuum photoionization of H and H2 [s^-1], no photoheating;
+    // for one-zone tests of ionized gas
+    Real k_lyc_h = 0.0, k_lyc_h2 = 0.0;
   };
 
   //! Read <chemistry2> GOW17_* keys; load the data files and build the rate table only
@@ -121,8 +149,26 @@ struct GOW17Network {
     s.temp_hot0 = pin->GetOrAddReal(b, "GOW17_temp_hot0", 2.0e4);
     s.temp_hot1 = pin->GetOrAddReal(b, "GOW17_temp_hot1", 3.5e4);
     s.zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
-    s.h2_cooling = terms::ParseH2Cooling(
+    s.h2_cooling = processes::ParseH2Cooling(
         pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley"), "GOW17_H2_cooling");
+    const std::string h3p = pin->GetOrAddString(b, "GOW17_H3p_position", "twice");
+    if (h3p == "after") {
+      s.h3p = H3pPosition::AFTER;
+    } else if (h3p == "before") {
+      s.h3p = H3pPosition::BEFORE;
+    } else if (h3p == "twice") {
+      s.h3p = H3pPosition::TWICE;
+    } else if (h3p == "switched") {
+      s.h3p = H3pPosition::SWITCHED;
+    } else {
+      throw std::runtime_error("GOW17_H3p_position must be after, before, twice or "
+                               "switched, not " + h3p);
+    }
+    s.k_lyc_h = pin->GetOrAddReal(b, "GOW17_k_LyC_H", 0.0);
+    s.k_lyc_h2 = pin->GetOrAddReal(b, "GOW17_k_LyC_H2", 0.0);
+    if (s.k_lyc_h < 0.0 || s.k_lyc_h2 < 0.0) {
+      throw std::runtime_error("GOW17_k_LyC_H and GOW17_k_LyC_H2 must be >= 0");
+    }
     // the data files are read only for the selected version of GOW17
     const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0 &&
                           pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
@@ -139,8 +185,7 @@ struct GOW17Network {
     hot::CIESource src;
     s.hot = s.hot && selected;
     if (s.hot) {
-      src = hot::ReadCIESource(pin->GetOrAddString(
-          b, "cie_table", DataPath("inputs/chemistry2/cie/tigress_coolftn_ncr.txt")));
+      src = hot::ReadCIESource(pin, b);
     }
     if constexpr (TABLE) {
       s.table = gow17::BuildGOW17Table(s.kgr_h2_const, gow17::ROWS_PER_OCTAVE, &s.ci_he,
@@ -151,26 +196,48 @@ struct GOW17Network {
     return s;
   }
 
+  //! Rebuild the CIE terms from the CIE generator with the elements set in mask (bits
+  //! of ions::CIE_PIECES) left out, for tracked ion stages that carry those elements
+  static void SetCIEMask(Settings *s, ParameterInput *pin, const std::string &b,
+                         const unsigned mask) {
+    if (!s->hot) return;
+    const ions::CIEGenerator gen(
+        pin->GetOrAddString(b, "cie_data_dir",
+                            DataPath("inputs/chemistry2/cie/chianti_v11/")),
+        s->x_he);
+    const hot::CIESource src = gen.Source(mask);
+    if constexpr (TABLE) {
+      s->table = gow17::BuildGOW17Table(s->kgr_h2_const, gow17::ROWS_PER_OCTAVE,
+                                        &s->ci_he, &src);
+    } else {
+      s->cie = hot::MakeCIETable(src);
+    }
+  }
+
   static Settings ReadValues(ParameterInput *pin, const std::string &b) {
-    const Real inf = Kokkos::Experimental::infinity_v<Real>;
+    Settings s;
     const Real zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
-    return Settings{pin->GetOrAddReal(b, "GOW17_Z_d", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_xHe", ELEMENT_DATA[ELEM_HE].x_cold),
-                    zg*pin->GetOrAddReal(b, "GOW17_xC", ELEMENT_DATA[ELEM_C].x_cold),
-                    zg*pin->GetOrAddReal(b, "GOW17_xO", ELEMENT_DATA[ELEM_O].x_cold),
-                    zg*pin->GetOrAddReal(b, "GOW17_xSi", ELEMENT_DATA[ELEM_SI].x_cold),
-                    pin->GetOrAddReal(b, "GOW17_temperature_min_rates", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_temperature_max_rates", inf),
-                    pin->GetOrAddReal(b, "GOW17_temperature_max_heating", inf),
-                    pin->GetOrAddReal(b, "GOW17_temperature_min_cooling", 1.0),
-                    pin->GetOrAddReal(b, "GOW17_temperature_max_cooling_nm", 1.0e9),
-                    pin->GetOrAddReal(b, "GOW17_Leff_CO_max", 3.0e20),
-                    pin->GetOrAddBoolean(b, "GOW17_H2_rovib_cooling", true),
-                    pin->GetOrAddBoolean(b, "is_kgrH2_const", false),
-                    RowTable(),
-                    pin->GetOrAddBoolean(b, "GOW17_dust_cooling", false),
-                    pin->GetOrAddReal(b, "GOW17_dust_temperature", 10.0),
-                    pin->GetOrAddReal(b, "GOW17_alpha_gd", 0.0)};
+    s.zd = pin->GetOrAddReal(b, "GOW17_Z_d", s.zd);
+    s.x_he = pin->GetOrAddReal(b, "GOW17_xHe", s.x_he);
+    s.x_c = zg*pin->GetOrAddReal(b, "GOW17_xC", s.x_c);
+    s.x_o = zg*pin->GetOrAddReal(b, "GOW17_xO", s.x_o);
+    s.x_si = zg*pin->GetOrAddReal(b, "GOW17_xSi", s.x_si);
+    s.t_min_rates = pin->GetOrAddReal(b, "GOW17_temperature_min_rates", s.t_min_rates);
+    s.t_max_rates = pin->GetOrAddReal(b, "GOW17_temperature_max_rates", s.t_max_rates);
+    s.t_max_heating =
+        pin->GetOrAddReal(b, "GOW17_temperature_max_heating", s.t_max_heating);
+    s.t_min_cooling =
+        pin->GetOrAddReal(b, "GOW17_temperature_min_cooling", s.t_min_cooling);
+    s.t_max_cooling_nm =
+        pin->GetOrAddReal(b, "GOW17_temperature_max_cooling_nm", s.t_max_cooling_nm);
+    s.leff_co_max = pin->GetOrAddReal(b, "GOW17_Leff_CO_max", s.leff_co_max);
+    s.h2_rovib_cooling =
+        pin->GetOrAddBoolean(b, "GOW17_H2_rovib_cooling", s.h2_rovib_cooling);
+    s.kgr_h2_const = pin->GetOrAddBoolean(b, "is_kgrH2_const", s.kgr_h2_const);
+    s.dust_cooling = pin->GetOrAddBoolean(b, "GOW17_dust_cooling", s.dust_cooling);
+    s.temp_dust = pin->GetOrAddReal(b, "GOW17_dust_temperature", s.temp_dust);
+    s.alpha_gd = pin->GetOrAddReal(b, "GOW17_alpha_gd", s.alpha_gd);
+    return s;
   }
 
   //! Constants of one cell over the hydro step
@@ -259,10 +326,7 @@ struct GOW17Network {
   KOKKOS_INLINE_FUNCTION static Real HotWeight(const Real T, const Cell &c, Real *dw_dT) {
     *dw_dT = 0.0;
     if (!c.s.hot) return 0.0;
-    const dual::Dual w =
-        hot::Weight<dual::Dual>(dual::Dual(T, 1.0), c.s.temp_hot0, c.s.temp_hot1);
-    *dw_dT = w.d;
-    return w.v;
+    return hot::WeightAndDerivative(T, c.s.temp_hot0, c.s.temp_hot1, dw_dT);
   }
 
   //! Ion-stage hooks. GOW17 stores O+, which tracked oxygen stages take over; the ghost
@@ -345,13 +409,18 @@ struct GOW17Network {
   }
 
   //! Above temp_hot0 the electrons gain w times the CIE helium and metal electrons
-  //! beyond those of the tracked ions (Tigris); T and x_e found together by three
-  //! fixed-point passes
+  //! beyond those of the core's ions (Tigris); T and x_e found together by three
+  //! fixed-point passes. Elements with tracked ion stages (Full::TrackedMetalCharge)
+  //! are out of the CIE columns, so their charge is not set against them
+  template <class Full = GOW17Network>
   KOKKOS_INLINE_FUNCTION static void HotElectrons(const Real *y, const Real e,
                                                   const Cell &c, Ghosts *g) {
     const Real x_e0 = g->e;
     const Real x_he_ions = y[IHE_PLUS];
-    const Real x_metal_ions = x_e0 - y[IH_PLUS] - y[IH2_PLUS] - y[IH3_PLUS] - x_he_ions;
+    Real x_metal_ions = x_e0 - y[IH_PLUS] - y[IH2_PLUS] - y[IH3_PLUS] - x_he_ions;
+    if constexpr (HasTrackedCharge<Full>::value) {
+      x_metal_ions -= Full::TrackedMetalCharge(y);
+    }
     for (int it = 0; it < 3; ++it) {
       const Real T = RawTemperature(y, e, g->e, c);
       if (T <= c.s.temp_hot0) {
@@ -376,7 +445,7 @@ struct GOW17Network {
                                                 const Cell &c) {
     Substep sub;
     sub.g = MakeGhosts<Full>(y, c.s);
-    if (c.s.hot) HotElectrons(y, e, c, &sub.g);
+    if (c.s.hot) HotElectrons<Full>(y, e, c, &sub.g);
     Real T = RawTemperature(y, e, sub.g.e, c);
     Real T_coll = T;
     if (T < c.s.t_min_rates) {
@@ -438,13 +507,14 @@ struct GOW17Network {
     Real heating = 0.0;
     if (T <= c.s.t_max_heating) {
       const Real k_h2_photo = c.kph[gow17::IPH_H2];
-      const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
-      heating =
-          terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<Real>(cd).heating;
-      heating += terms::TermList<terms::PEHeating>::Sum<Real>(
-                     terms::PEState<Real>{c.g0, c.s.zd, T, n_h*g.e}).heating;
-      heating += terms::TermList<terms::H2FormPumpHeating>::SumAnalytic(
-                     terms::H2HeatState<Real>{g.h, y[IH2], n_h, r.kgr[gow17::IGR_H2],
+      const processes::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2,
+                                      k_h2_photo};
+      heating = processes::ProcessList<processes::CRHeating,
+                                       processes::H2DissHeating>::Sum<Real>(cd).heating;
+      heating += processes::ProcessList<processes::PEHeating>::Sum<Real>(
+                     processes::PEState<Real>{c.g0, c.s.zd, T, n_h*g.e}).heating;
+      heating += processes::ProcessList<processes::H2FormPumpHeating>::SumAnalytic(
+                     processes::H2HeatState<Real>{g.h, y[IH2], n_h, r.kgr[gow17::IGR_H2],
                                               k_h2_photo}, T, 0).heating;
     }
     // cooling
@@ -452,67 +522,65 @@ struct GOW17Network {
     if (T >= c.s.t_min_cooling) {
       const Real T_cap = Kokkos::fmin(T, c.s.t_max_cooling_nm);
       const Real n_hi = n_h*g.h, n_h2 = n_h*y[IH2], n_e = n_h*g.e;
-      const terms::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
+      const processes::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
                                          T_cap <= 1.0e6};
-      cooling = terms::FineStructure::SumAnalytic(fs, T_cap, 0).cooling_other;
-      const Real c_lya = terms::TermList<terms::LymanAlpha>::SumAnalytic(
-                             terms::LymanAlphaState{g.h, n_e}, T, 0).cooling_h;
+      cooling = processes::FineStructure::SumAnalytic(fs, T_cap, 0).cooling_other;
+      const Real c_lya = processes::ProcessList<processes::LymanAlpha>::SumAnalytic(
+                             processes::LymanAlphaState{g.h, n_e}, T, 0).cooling_h;
       cooling += c_lya;
       cooling_h += c_lya;
-      cooling += terms::TermList<terms::CORotational>::Sum<Real>(
-                     terms::COState<Real>{y[ICO], n_hi, n_h2, n_e, n_h, T_cap, c.grad_v,
-                                          c.s.leff_co_max})
+      cooling += processes::ProcessList<processes::CORotational>::Sum<Real>(
+                     processes::COState<Real>{y[ICO], n_hi, n_h2, n_e, n_h, T_cap,
+                                              c.grad_v, c.s.leff_co_max})
                      .cooling_other;
       if (c.s.h2_rovib_cooling) {
-        const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
-        cooling += terms::H2RovibrationalAt(
-            terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h, T_cap);
+        const processes::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS],
+                                         n_e};
+        cooling += processes::H2RovibrationalAt(
+            processes::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h,
+            T_cap);
       }
-      cooling += terms::TermList<terms::GrainRecCooling>::Sum<Real>(
-                     terms::DustState<Real>{T_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
-                                            c.s.alpha_gd}).cooling_other;
-      const terms::CollisionalState<Real> cs{
+      cooling += processes::ProcessList<processes::GrainRecCooling>::Sum<Real>(
+                     processes::DustState<Real>{T_cap, n_h, n_e, c.g0, c.s.zd,
+                                                c.s.temp_dust, c.s.alpha_gd})
+                     .cooling_other;
+      const processes::CollisionalState<Real> cs{
           g.h, y[IH2], g.e, g.he, r.k2[gow17::I2_H2_H], r.k2[gow17::I2_H2_H2],
           r.k2[gow17::I2_H_E], r.k2[gow17::I2_HE_E], c.s.chi_he_erg};
-      cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
-      const Real c_hi = terms::TermList<terms::HICollIon>::Sum<Real>(cs).cooling_h;
+      cooling +=
+          processes::ProcessList<processes::H2CollDiss>::Sum<Real>(cs).cooling_other;
+      const Real c_hi =
+          processes::ProcessList<processes::HICollIon>::Sum<Real>(cs).cooling_h;
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {  // r.k2 carries n_H: alpha_B = k2[HP_E]/n_H
-        const Real c_hii = terms::HIICooling::SumAnalytic(
-            terms::IonizedState{n_h, g.e, y[IH_PLUS]}, T,
-            terms::HIIColumnContext{r.k2[gow17::I2_HP_E]*c.inv_n_h}).cooling_h;
+        const Real c_hii = processes::HIICooling::SumAnalytic(
+            processes::IonizedState{n_h, g.e, y[IH_PLUS]}, T,
+            processes::HIIColumnContext{r.k2[gow17::I2_HP_E]*c.inv_n_h}).cooling_h;
         cooling += c_hii;
         cooling_h += c_hii;
       }
       if (c.s.he_coll_ion) {
-        cooling += terms::TermList<terms::HeICollIon>::Sum<Real>(cs).cooling_other;
+        cooling +=
+            processes::ProcessList<processes::HeICollIon>::Sum<Real>(cs).cooling_other;
       }
       if (c.s.dust_cooling) {
-        cooling += terms::TermList<terms::GasDust>::Sum<Real>(
-                       terms::DustState<Real>{T, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
-                                              c.s.alpha_gd}).cooling_other;
+        cooling += processes::ProcessList<processes::GasDust>::Sum<Real>(
+                       processes::DustState<Real>{T, n_h, n_e, c.g0, c.s.zd,
+                                                  c.s.temp_dust, c.s.alpha_gd})
+                       .cooling_other;
       }
     }
     if (c.s.hot && T > c.s.temp_hot0) {
       Real v[hot::NCOL];
       CIEAt(c, T, v);
-      HotBlend<Real>(T, hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE],
-                                                v[hot::LAMBDA_METAL]), c,
-                     cooling_h, &heating, &cooling);
+      // hydrogen part (Ly-alpha, H I collisional ionization) kept out of the blend
+      hot::BlendExceptHydrogen<Real>(
+          T, c.s.temp_hot0, c.s.temp_hot1,
+          hot::MetalCooling<Real>(n_h, c.s.zg, v[hot::LAMBDA_HE], v[hot::LAMBDA_METAL]),
+          cooling_h, &heating, &cooling);
     }
     return HeatCool{heating, cooling};
-  }
-
-  //! Above temp_hot0: hot::Blend on the cooling other than hydrogen's (cooling_h:
-  //! Ly-alpha, H I collisional ionization)
-  template <class S>
-  KOKKOS_INLINE_FUNCTION static void HotBlend(const S &T, const S &cie, const Cell &c,
-                                              const S &cooling_h, S *heating,
-                                              S *cooling) {
-    S other = *cooling - cooling_h;
-    hot::Blend<S>(T, c.s.temp_hot0, c.s.temp_hot1, cie, heating, &other);
-    *cooling = cooling_h + other;
   }
 
   //! edot in code units, and d(edot)/de at fixed species, from one dual-number pass
@@ -589,41 +657,43 @@ struct GOW17Network {
       }
       const Real k_h2_photo = c.kph[gow17::IPH_H2];
       // cosmic rays and H2 photodissociation: no table columns
-      const terms::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2, k_h2_photo};
-      heating =
-          terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
-      heating += terms::TermList<terms::PEHeating>::Sum<S>(
-                     terms::PEState<S>{c.g0, c.s.zd, Ts, n_h*g.e}).heating;
-      heating += terms::TermList<terms::H2FormPumpHeating>::Sum<S>(
-                     terms::H2HeatState<S>{g.h, y[IH2], n_h, kgr, k_h2_photo}, tab, s_t,
-                     dw_t, gow17::C_H2GEFF).heating;
+      const processes::CRDissState cd{g.e, g.h, y[IH2], c.xi_cr, c.cr_heat_h2,
+                                      k_h2_photo};
+      heating = processes::ProcessList<processes::CRHeating,
+                                       processes::H2DissHeating>::Sum<S>(cd).heating;
+      heating += processes::ProcessList<processes::PEHeating>::Sum<S>(
+                     processes::PEState<S>{c.g0, c.s.zd, Ts, n_h*g.e}).heating;
+      heating += processes::ProcessList<processes::H2FormPumpHeating>::Sum<S>(
+                     processes::H2HeatState<S>{g.h, y[IH2], n_h, kgr, k_h2_photo}, tab,
+                     s_t, dw_t, gow17::C_H2GEFF).heating;
     }
     S cooling = 0.0, cooling_h = 0.0;
     if (T >= c.s.t_min_cooling) {
       const Real n_hi = n_h*g.h, n_h2 = n_h*y[IH2], n_e = n_h*g.e;
       // x_C+, x_C, x_O, n_HI, n_H2, n_e, C I on
-      const terms::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
+      const processes::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
                                          T_cap <= 1.0e6};
-      cooling = terms::FineStructure::Sum<S>(fs, tab, s_cap, dw_cap, gow17::C_CII)
+      cooling = processes::FineStructure::Sum<S>(fs, tab, s_cap, dw_cap, gow17::C_CII)
                     .cooling_other;
-      cooling_h = terms::TermList<terms::LymanAlpha>::Sum<S>(
-                      terms::LymanAlphaState{g.h, n_e}, tab, s_t, dw_t, gow17::C_LYA)
+      cooling_h = processes::ProcessList<processes::LymanAlpha>::Sum<S>(
+                      processes::LymanAlphaState{g.h, n_e}, tab, s_t, dw_t, gow17::C_LYA)
                       .cooling_h;
       cooling += cooling_h;
-      cooling += terms::TermList<terms::CORotational>::Sum<S>(
-                     terms::COState<S>{y[ICO], n_hi, n_h2, n_e, n_h, Ts_cap, c.grad_v,
+      cooling += processes::ProcessList<processes::CORotational>::Sum<S>(
+                     processes::COState<S>{y[ICO], n_hi, n_h2, n_e, n_h, Ts_cap, c.grad_v,
                                        c.s.leff_co_max})
                      .cooling_other;
       if (c.s.h2_rovib_cooling) {
-        const terms::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS], n_e};
-        cooling += terms::TermList<terms::H2Rovibrational>::Sum<S>(
-                       terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, tab,
-                       s_cap, dw_cap, gow17::C_H2COOL)
+        const processes::H2CoolState h2s{y[IH2], n_hi, n_h2, n_h*g.he, n_h*y[IH_PLUS],
+                                         n_e};
+        cooling += processes::ProcessList<processes::H2Rovibrational>::Sum<S>(
+                       processes::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1},
+                       tab, s_cap, dw_cap, gow17::C_H2COOL)
                        .cooling_other;
       }
-      cooling += terms::TermList<terms::GrainRecCooling>::Sum<S>(
-                     terms::DustState<S>{Ts_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
-                                         c.s.alpha_gd})
+      cooling += processes::ProcessList<processes::GrainRecCooling>::Sum<S>(
+                     processes::DustState<S>{Ts_cap, n_h, n_e, c.g0, c.s.zd,
+                                             c.s.temp_dust, c.s.alpha_gd})
                      .cooling_other;
       S k_h2_h = r.k2[gow17::I2_H2_H], k_h2_h2 = r.k2[gow17::I2_H2_H2];
       S k_h_e = r.k2[gow17::I2_H_E];
@@ -647,25 +717,26 @@ struct GOW17Network {
       if constexpr (DERIV) {
         if (c.s.he_coll_ion) k_he_e.d = n_h*col(gow17::C_K2 + gow17::I2_HE_E).d;
       }
-      const terms::CollisionalState<S> cs{g.h, y[IH2], g.e, g.he, k_h2_h, k_h2_h2,
+      const processes::CollisionalState<S> cs{g.h, y[IH2], g.e, g.he, k_h2_h, k_h2_h2,
                                           k_h_e, k_he_e, c.s.chi_he_erg};
-      cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
-      const S c_hi = terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
+      cooling += processes::ProcessList<processes::H2CollDiss>::Sum<S>(cs).cooling_other;
+      const S c_hi = processes::ProcessList<processes::HICollIon>::Sum<S>(cs).cooling_h;
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {
-        const terms::IonizedState st{n_h, g.e, y[IH_PLUS]};
+        const processes::IonizedState st{n_h, g.e, y[IH_PLUS]};
         const S c_hii =
-            terms::HIICooling::Sum<S>(st, tab, s_t, dw_t, gow17::C_HII_FF).cooling_h;
+            processes::HIICooling::Sum<S>(st, tab, s_t, dw_t, gow17::C_HII_FF).cooling_h;
         cooling += c_hii;
         cooling_h += c_hii;
       }
       if (c.s.he_coll_ion) {  // value from Prepare
-        cooling += terms::TermList<terms::HeICollIon>::Sum<S>(cs).cooling_other;
+        cooling +=
+            processes::ProcessList<processes::HeICollIon>::Sum<S>(cs).cooling_other;
       }
       if (c.s.dust_cooling) {
-        cooling += terms::TermList<terms::GasDust>::Sum<S>(
-                       terms::DustState<S>{Ts, n_h, n_e, c.g0, c.s.zd,
+        cooling += processes::ProcessList<processes::GasDust>::Sum<S>(
+                       processes::DustState<S>{Ts, n_h, n_e, c.g0, c.s.zd,
                                            c.s.temp_dust, c.s.alpha_gd})
                        .cooling_other;
       }
@@ -673,7 +744,8 @@ struct GOW17Network {
     if (c.s.hot && T > c.s.temp_hot0) {
       const S cie = hot::MetalCooling<S>(n_h, c.s.zg, col(gow17::C_CIE + hot::LAMBDA_HE),
                                          col(gow17::C_CIE + hot::LAMBDA_METAL));
-      HotBlend<S>(Ts, cie, c, cooling_h, &heating, &cooling);
+      hot::BlendExceptHydrogen<S>(Ts, c.s.temp_hot0, c.s.temp_hot1, cie, cooling_h,
+                                  &heating, &cooling);
     }
     return HeatCoolT<S>{heating, cooling};
   }
@@ -699,14 +771,14 @@ struct GOW17Network {
       c = a*(g.si + y[ISI_PLUS]);
       d = k[I2_SIP_E]*g.e + kgr[IGR_SIP] + a;
     } else if constexpr (K == IH2_PLUS) {
-      c = kcr[ICR_H2]*y[IH2] + k[I2_HEP_H2_H2P]*y[IHE_PLUS]*y[IH2];
+      c = (kcr[ICR_H2] + cl.s.k_lyc_h2)*y[IH2] + k[I2_HEP_H2_H2P]*y[IHE_PLUS]*y[IH2];
       d = k[I2_H2P_H2]*y[IH2] + k[I2_H2P_H]*g.h;
     } else if constexpr (K == IH3_PLUS) {
       c = k[I2_H2P_H2]*y[IH2_PLUS]*y[IH2];
       d = k[I2_H3P_C]*g.c + k[I2_H3P_O]*g.o + k[I2_H3P_CO]*y[ICO] + k[I2_H3P_E]*g.e +
           k[I2_H3P_E_3H]*g.e + k[I2_H3P_O_H2]*g.o;
     } else if constexpr (K == IH_PLUS) {
-      const Real a = kcr[ICR_H] + k[I2_H_E]*g.e;
+      const Real a = kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h;
       c = a*(g.h + y[IH_PLUS]) + k[I2_HEP_H2]*y[IHE_PLUS]*y[IH2] +
           k[I2_H2P_H]*y[IH2_PLUS]*g.h + k[I2_OP_H]*y[IO_PLUS]*g.h;
       d = k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP] + a;
@@ -745,7 +817,8 @@ struct GOW17Network {
       d = kcr[ICR_H2] + k[I2_HEP_H2]*y[IHE_PLUS] + k[I2_CP_H2]*y[IC_PLUS] +
           k[I2_H2P_H2]*y[IH2_PLUS] + k[I2_H2_H]*g.h + 2.0*k[I2_H2_H2]*y[IH2] +
           k[I2_HEP_H2_H2P]*y[IHE_PLUS] + k[I2_CP_H2_E]*y[IC_PLUS] +
-          k[I2_OP_H2_OH]*y[IO_PLUS] + k[I2_OP_H2]*y[IO_PLUS] + kph[IPH_H2];
+          k[I2_OP_H2_OH]*y[IO_PLUS] + k[I2_OP_H2]*y[IO_PLUS] + kph[IPH_H2] +
+          cl.s.k_lyc_h2;
     } else {
       static_assert(K < 0, "GOW17 has no rates for this species");
     }
@@ -754,11 +827,9 @@ struct GOW17Network {
 
   //! Updates that are not one backward Euler step of one species
   template <int K>
-  static constexpr bool CUSTOM_UPDATE = (K == ICO);
+  static constexpr bool CUSTOM_UPDATE = (K == ICO || K == IH_PLUS);
 
-  //! The carbon-oxygen block: CHx, OHx, CO and HCO+ by one linearized backward Euler
-  //! step, with neutral C and O from the element budgets inside the solve, so that CO
-  //! formation uses up the C and O that CHx and OHx form from
+  //! Block updates: CO and HCO+ (K == ICO); H3+, H+ and H2 (K == IH_PLUS)
   template <int K>
   KOKKOS_INLINE_FUNCTION static void Update(Real *y, const Real *y_n, const Real,
                                             const Cell &cl, const Substep &sub,
@@ -767,76 +838,109 @@ struct GOW17Network {
     const Ghosts &g = sub.g;
     const Real *k = sub.r.k2;
     const Real *kcr = sub.r.kcr;
-    const Real *kph = cl.kph;
     const Real u = cl.u_time;
     if constexpr (K == ICO) {
-      const Real ch = y_n[ICHX], oh = y_n[IOHX], co = y_n[ICO], hp = y_n[IHCO_PLUS];
-      const Real cp = y[IC_PLUS];
-      // neutral C and O; a clipped budget has no derivative
-      const Real c_raw = cl.s.x_c - cp - ch - co - hp;
-      const Real o_raw = cl.s.x_o - y[IO_PLUS] - oh - co - hp;
-      const Real C = Kokkos::fmax(c_raw, 0.0), O = Kokkos::fmax(o_raw, 0.0);
-      const Real fc = c_raw > 0.0 ? 1.0 : 0.0, fo = o_raw > 0.0 ? 1.0 : 0.0;
-
-      // rate coefficients in code units
-      const Real kcho = u*k[I2_CH_O], kohc = u*k[I2_OH_C], koho = u*k[I2_OH_O];
-      const Real kcpoh = u*k[I2_CP_OH]*cp;
-      const Real ac = u*k[I2_H3P_C]*y[IH3_PLUS], ao = u*k[I2_H3P_O]*y[IH3_PLUS];
-      const Real pch = u*k[I2_CP_H2]*cp*y[IH2];
-      const Real poh = u*k[I2_OP_H2_OH]*y[IO_PLUS]*y[IH2];
-      const Real dch = kcho*O + u*(k[I2_CH_H]*g.h + kph[IPH_CHX]);
-      const Real doh = kcpoh + kohc*C + koho*O +
-                       u*(k[I2_HEP_OH]*y[IHE_PLUS] + kph[IPH_OHX]);
+      // CO and HCO+ by one backward Euler step, with CO formation from CHx + O and
+      // OHx + C linearized in T = CO + HCO+, since each CO or HCO+ formed takes one C
+      // and one O from the neutral atoms
+      // neutral C and O after this substep's C+, O+, CHx and OHx updates
+      const Real c0 = Kokkos::fmax(g.c - (y[IC_PLUS] - y_n[IC_PLUS]) -
+                                   (y[ICHX] - y_n[ICHX]), 0.0);
+      const Real o0 = Kokkos::fmax(g.o - (y[IO_PLUS] - y_n[IO_PLUS]) -
+                                   (y[IOHX] - y_n[IOHX]), 0.0);
+      const Real kch = u*k[I2_CH_O]*y[ICHX], koh = u*k[I2_OH_C]*y[IOHX];
+      const Real a = kch*o0 + koh*c0;
+      // s = -da/dT; a clipped budget has no derivative
+      const Real s = (o0 > 0.0 ? kch : 0.0) + (c0 > 0.0 ? koh : 0.0);
+      const Real t0 = y_n[ICO] + y_n[IHCO_PLUS];
       const Real b = u*k[I2_HCOP_E]*g.e;
       const Real d1 = u*(kcr[ICR_CO_PHOTO] + kcr[ICR_CO] + k[I2_H3P_CO]*y[IH3_PLUS] +
-                         k[I2_HEP_CO]*y[IHE_PLUS] + kph[IPH_CO]);
+                         k[I2_HEP_CO]*y[IHE_PLUS] + cl.kph[IPH_CO]);
+      const Real f = u*k[I2_CP_OH]*y[IC_PLUS]*y[IOHX];
       const Real cc = u*(kcr[ICR_CO] + k[I2_H3P_CO]*y[IH3_PLUS]);
-
-      // right-hand sides h f at the start of the substep
-      const Real r0 = h*(ac*C + pch - ch*dch);
-      const Real r1 = h*(ao*O + poh - oh*doh);
-      const Real r2 = h*(kcho*ch*O + kohc*oh*C + b*hp - d1*co);
-      const Real r3 = h*(kcpoh*oh + cc*co - b*hp);
-
-      // M = I - h J; rows CHx and OHx have equal CO and HCO+ columns (p0, p1). If
-      // the budget derivatives make M singular or a carrier negative, solve again with
-      // C and O frozen, where both determinants are at least 1.
-      for (int pass = 0; pass < 2; ++pass) {
-        const Real gc = pass ? 0.0 : fc, go = pass ? 0.0 : fo;
-        const Real m00 = 1.0 + h*(ac*gc + dch), m01 = -h*kcho*ch*go;
-        const Real m10 = -h*kohc*oh*gc, m11 = 1.0 + h*(ao*go + doh - koho*oh*go);
-        const Real p0 = h*(ac*gc - kcho*ch*go);
-        const Real p1 = h*(ao*go - oh*(kohc*gc + koho*go));
-        const Real m20 = -h*(kcho*O - kohc*oh*gc), m21 = -h*(kohc*C - kcho*ch*go);
-        const Real q = h*(kcho*ch*go + kohc*oh*gc);
-        const Real m22 = 1.0 + q + h*d1, m23 = q - h*b;
-        const Real m31 = -h*kcpoh, m32 = -h*cc, m33 = 1.0 + h*b;
-
-        // eliminate CHx and OHx: (dCHx, dOHx) = w - v (dCO + dHCO+)
-        const Real det01 = m00*m11 - m01*m10, i01 = 1.0/det01;
-        const Real w0 = (m11*r0 - m01*r1)*i01, w1 = (m00*r1 - m10*r0)*i01;
-        const Real v0 = (m11*p0 - m01*p1)*i01, v1 = (m00*p1 - m10*p0)*i01;
-
-        // the 2x2 system left for dCO and dHCO+
-        const Real e2 = m20*v0 + m21*v1, e3 = m31*v1;
-        const Real a22 = m22 - e2, a23 = m23 - e2, a32 = m32 - e3, a33 = m33 - e3;
-        const Real s2 = r2 - m20*w0 - m21*w1, s3 = r3 - m31*w1;
-        const Real det23 = a22*a33 - a23*a32, i23 = 1.0/det23;
-        const Real dco = (s2*a33 - a23*s3)*i23, dhp = (a22*s3 - a32*s2)*i23;
-        const Real sum = dco + dhp;
-        const Real ch1 = ch + w0 - v0*sum, oh1 = oh + w1 - v1*sum;
-        const Real co1 = co + dco, hp1 = hp + dhp;
-        const bool ok = det01 > 0.0 && det23 > 0.0 && ch1 >= 0.0 && oh1 >= 0.0 &&
-                        co1 >= 0.0 && hp1 >= 0.0;
-        if (ok || pass == 1) {
-          y[ICHX] = Kokkos::fmax(ch1, 0.0);
-          y[IOHX] = Kokkos::fmax(oh1, 0.0);
-          y[ICO] = Kokkos::fmax(co1, 0.0);
-          y[IHCO_PLUS] = Kokkos::fmax(hp1, 0.0);
-          break;
-        }
+      // [1 + (d1 + s) h] CO + (s - b) h HCO+ = CO^n + h (a + s T0)
+      // -cc h CO + (1 + b h) HCO+ = HCO+^n + f h
+      // cc <= d1, so det >= 1 + (d1 + b + s) h
+      const Real a11 = 1.0 + (d1 + s)*h, a12 = (s - b)*h, a22 = 1.0 + b*h;
+      const Real r1 = y_n[ICO] + h*(a + s*t0), r2 = y_n[IHCO_PLUS] + f*h;
+      const Real det = a11*a22 + a12*cc*h;
+      y[ICO] = Kokkos::fmax((r1*a22 - a12*r2)/det, 0.0);
+      y[IHCO_PLUS] = (r2 + cc*h*y[ICO])/a22;
+    } else if constexpr (K == IH_PLUS) {
+      // SWITCHED: H3+ first where more than IONIZED_FRAC of atomic H is ionized in one
+      // substep, since S2 then sees an H3+ that has not yet followed the new H2
+      constexpr Real IONIZED_FRAC = 0.1;
+      const H3pPosition pos = cl.s.h3p;
+      bool ionizing = false;
+      if (pos == H3pPosition::SWITCHED) {
+        ionizing = u*(kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h)*h > IONIZED_FRAC;
+      }
+      if (pos == H3pPosition::BEFORE || pos == H3pPosition::TWICE ||
+          (pos == H3pPosition::SWITCHED && ionizing)) {
+        UpdateH3p(y, y_n, cl, sub, h);
+      }
+      HHBlock(y, y_n, cl, sub, h);
+      if (pos == H3pPosition::AFTER || pos == H3pPosition::TWICE ||
+          (pos == H3pPosition::SWITCHED && !ionizing)) {
+        UpdateH3p(y, y_n, cl, sub, h);
       }
     }
+  }
+
+  //! H3+ by one backward Euler step
+  KOKKOS_INLINE_FUNCTION static void UpdateH3p(Real *y, const Real *y_n, const Cell &cl,
+                                               const Substep &sub, const Real h) {
+    const CD r = Rates<IH3_PLUS>(y, 0.0, cl, sub);
+    y[IH3_PLUS] = (y_n[IH3_PLUS] + h*r.c)/(1.0 + h*r.d);
+  }
+
+  //! The H+/H2 block: H+ and H2 by one backward Euler step, with atomic H at the end of
+  //! the step from the H budget, x_H = X - H+ - 2 H2. Ionization of H (A+) and the H2
+  //! formation routes that take atomic H (A2) are implicit in both species.
+  KOKKOS_INLINE_FUNCTION static void HHBlock(Real *y, const Real *y_n, const Cell &cl,
+                                             const Substep &sub, const Real h) {
+    using namespace gow17;  // NOLINT(build/namespaces)
+    const Ghosts &g = sub.g;
+    const Real *k = sub.r.k2;
+    const Real *kcr = sub.r.kcr;
+    const Real *kgr = sub.r.kgr;
+    const Real u = cl.u_time;
+    // H held by H, H+ and H2: the substep-start budget less what H3+ took this substep
+    const Real x_tot = Kokkos::fmax(g.h + y_n[IH_PLUS] + 2.0*y_n[IH2] -
+                                    3.0*(y[IH3_PLUS] - y_n[IH3_PLUS]), 0.0);
+    const Real h2n = y_n[IH2];
+    // dH+/dt = A+ x_H + e+ H2 - D+ H+
+    const Real ap = u*(kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h +
+                       k[I2_H2P_H]*y[IH2_PLUS] + k[I2_OP_H]*y[IO_PLUS]);
+    const Real ep = u*k[I2_HEP_H2]*y[IHE_PLUS];
+    const Real dp = u*(k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP]);
+    // dH2/dt = A2 x_H + S2 - D2 H2, with H2 + H2 linearized about H2^n
+    const Real a2 = u*(kgr[IGR_H2] + k[I2_CH_H]*y[ICHX] + k[I2_H2P_H]*y[IH2_PLUS]);
+    const Real s2 = u*((k[I2_H3P_C]*g.c + k[I2_H3P_O]*g.o + k[I2_H3P_CO]*y[ICO] +
+                        k[I2_H3P_E]*g.e + k[I2_H3P_O_H2]*g.o)*y[IH3_PLUS] +
+                       k[I2_H2_H2]*h2n*h2n);
+    const Real d2 = u*(kcr[ICR_H2] + (k[I2_HEP_H2] + k[I2_HEP_H2_H2P])*y[IHE_PLUS] +
+                       (k[I2_CP_H2] + k[I2_CP_H2_E])*y[IC_PLUS] +
+                       k[I2_H2P_H2]*y[IH2_PLUS] + k[I2_H2_H]*g.h + 2.0*k[I2_H2_H2]*h2n +
+                       (k[I2_OP_H2_OH] + k[I2_OP_H2])*y[IO_PLUS] + cl.kph[IPH_H2] +
+                       cl.s.k_lyc_h2);
+    // [1 + (D+ + A+) h] H+ + (2 A+ - e+) h H2 = H+^n + h A+ X
+    // A2 h H+ + [1 + (D2 + 2 A2) h] H2 = H2^n + h (A2 X + S2); det >= 1
+    const Real a11 = 1.0 + (dp + ap)*h, a12 = (2.0*ap - ep)*h;
+    const Real a21 = a2*h, a22 = 1.0 + (d2 + 2.0*a2)*h;
+    const Real r1 = y_n[IH_PLUS] + h*ap*x_tot, r2 = h2n + h*(a2*x_tot + s2);
+    const Real inv_det = 1.0/(a11*a22 - a12*a21);
+    Real hp = Kokkos::fmax((r1*a22 - a12*r2)*inv_det, 0.0);
+    Real h2 = Kokkos::fmax((a11*r2 - a21*r1)*inv_det, 0.0);
+    // S2 is not taken from atomic H, so H+ + 2 H2 can exceed X: keep x_H >= 0
+    const Real sum = hp + 2.0*h2;
+    if (sum > x_tot) {
+      const Real f = x_tot/sum;
+      hp *= f;
+      h2 *= f;
+    }
+    y[IH_PLUS] = hp;
+    y[IH2] = h2;
   }
 
   // no closures: the ghosts are recomputed from y at the next substep

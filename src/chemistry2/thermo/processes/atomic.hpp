@@ -1,24 +1,24 @@
-#ifndef CHEMISTRY2_THERMO_TERMS_ATOMIC_TERMS_HPP_
-#define CHEMISTRY2_THERMO_TERMS_ATOMIC_TERMS_HPP_
+#ifndef CHEMISTRY2_THERMO_PROCESSES_ATOMIC_HPP_
+#define CHEMISTRY2_THERMO_PROCESSES_ATOMIC_HPP_
 //========================================================================================
 // AthenaXXX astrophysical plasma code
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file atomic_terms.hpp
-//! \brief Atomic cooling terms for TermList: fine-structure lines (read at the table
-//!        slot the chemical network passes; GOW17: the capped temperature),
+//! \file atomic.hpp
+//! \brief Atomic cooling processes for ProcessList: fine-structure lines (read at the
+//!        table slot the chemical network passes; GOW17: the capped temperature),
 //!        Lyman-alpha, and collisional ionization of H I and He I.
 
 #include <type_traits>
 
-#include "chemistry2/thermo/terms/term_list.hpp"
+#include "chemistry2/thermo/processes/process_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 
 namespace chemistry2 {
-namespace terms {
+namespace processes {
 
-//! State read by the fine-structure terms: abundances and collider densities [cm^-3]
+//! State read by the fine-structure processes: abundances and collider densities [cm^-3]
 struct FineStructureState {
   Real x_cii, x_ci, x_oi, n_hi, n_h2, n_e;
   bool ci_on;  // C I cooling on (GOW17 turns it off above 1e6 K)
@@ -105,7 +105,7 @@ struct OIFine {
   }
 };
 
-//! State read by the Lyman-alpha term
+//! State read by the Lyman-alpha process
 struct LymanAlphaState {
   Real x_hi, n_e;
 };
@@ -127,7 +127,7 @@ struct LymanAlpha {
   }
 };
 
-//! State read by the collisional dissociation and ionization terms. The rate
+//! State read by the collisional dissociation and ionization processes. The rate
 //! coefficients carry n_H [s^-1] and, when S is dual, the d/dT the chemical network
 //! sets from its table columns.
 template <class S>
@@ -165,9 +165,9 @@ struct HeICollIon {
 };
 
 //! C II, C I and O I fine-structure cooling, in this column order
-using FineStructure = TermList<CIIFine, CIFine, OIFine>;
+using FineStructure = ProcessList<CIIFine, CIFine, OIFine>;
 
-}  // namespace terms
+}  // namespace processes
 }  // namespace chemistry2
 
-#endif  // CHEMISTRY2_THERMO_TERMS_ATOMIC_TERMS_HPP_
+#endif  // CHEMISTRY2_THERMO_PROCESSES_ATOMIC_HPP_

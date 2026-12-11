@@ -75,8 +75,7 @@ int main(int argc, char *argv[]) {
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
   const chemistry2::ions::IonRateData data(dir);
-  One::Settings s1{{1.0, 1.0, X_HE, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20, true,
-                    false, 10.0, 0.0}, {}, {}};
+  One::Settings s1{};
   s1.base.table = chemistry2::ncr::BuildNCRTable();
   NCRTabulated::RemoveCoolingOf<8>(s1.base);
   const chemistry2::RowGrid grid = s1.base.table.grid;

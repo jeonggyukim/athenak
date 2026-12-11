@@ -1,13 +1,13 @@
-#ifndef CHEMISTRY2_THERMO_TERMS_MOLECULAR_TERMS_HPP_
-#define CHEMISTRY2_THERMO_TERMS_MOLECULAR_TERMS_HPP_
+#ifndef CHEMISTRY2_THERMO_PROCESSES_MOLECULAR_HPP_
+#define CHEMISTRY2_THERMO_PROCESSES_MOLECULAR_HPP_
 //========================================================================================
 // AthenaXXX astrophysical plasma code
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file molecular_terms.hpp
-//! \brief H2 rovibrational, H2 collisional dissociation and CO rotational cooling terms
-//!        for TermList. KIND is COOLING_OTHER; a chemical
+//! \file molecular.hpp
+//! \brief H2 rovibrational, H2 collisional dissociation and CO rotational cooling
+//!        processes for ProcessList. KIND is COOLING_OTHER; a chemical
 //!        network that keeps H2 cooling out of the hot-gas blend adds the value to its
 //!        hydrogen sum itself.
 
@@ -16,14 +16,14 @@
 #include <type_traits>
 
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
-#include "chemistry2/thermo/terms/term_list.hpp"
+#include "chemistry2/thermo/processes/process_list.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "units/units.hpp"
 
 namespace chemistry2 {
-namespace terms {
+namespace processes {
 
-//! State read by the H2 rovibrational terms: x_H2 and collider densities [cm^-3]
+//! State read by the H2 rovibrational processes: x_H2 and collider densities [cm^-3]
 struct H2CoolState {
   Real x_h2, n_hi, n_h2, n_he, n_hplus, n_e;
 };
@@ -115,7 +115,7 @@ KOKKOS_INLINE_FUNCTION Real H2RovibrationalAt(const H2RovibState &st, const Real
 }
 
 //! Cooling by collisional dissociation of H2 [erg s^-1 per H]; reads CollisionalState
-//! (atomic_terms.hpp)
+//! (processes/atomic.hpp)
 struct H2CollDiss {
   static constexpr int NCOL = 0;
   static constexpr Kind KIND = Kind::COOLING_OTHER;
@@ -128,7 +128,7 @@ struct H2CollDiss {
   }
 };
 
-//! State read by the CO term; T carries d/dT when S is dual
+//! State read by the CO process; T carries d/dT when S is dual
 template <class S>
 struct COState {
   Real x_co, n_hi, n_h2, n_e, n_h;  // densities [cm^-3]
@@ -155,7 +155,7 @@ struct CORotational {
   }
 };
 
-}  // namespace terms
+}  // namespace processes
 }  // namespace chemistry2
 
-#endif  // CHEMISTRY2_THERMO_TERMS_MOLECULAR_TERMS_HPP_
+#endif  // CHEMISTRY2_THERMO_PROCESSES_MOLECULAR_HPP_

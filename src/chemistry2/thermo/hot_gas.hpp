@@ -32,6 +32,8 @@
 #include <vector>
 
 #include "athena.hpp"
+#include "parameter_input.hpp"
+#include "chemistry2/util/data_path.hpp"
 #include "chemistry2/util/dual.hpp"
 
 namespace chemistry2 {
@@ -65,6 +67,39 @@ KOKKOS_INLINE_FUNCTION void Blend(const S &T, const Real t0, const Real t1, cons
   const S w = Weight<S>(T, t0, t1);
   *heating *= 1.0 - w;
   *other = (1.0 - w)*(*other) + w*cie;
+}
+
+//! w(T) on [t0, t1] and dw/dT [K^-1]
+KOKKOS_INLINE_FUNCTION Real WeightAndDerivative(const Real T, const Real t0,
+                                                const Real t1, Real *dw_dT) {
+  const dual::Dual w = Weight<dual::Dual>(dual::Dual(T, 1.0), t0, t1);
+  *dw_dT = w.d;
+  return w.v;
+}
+
+//! The hydrogen cooling times 1 - w plus w times the CIE hydrogen cooling cie
+//! [erg s^-1 per H] (Tigris cool_hyd_cie); callers gate on T > t0
+template <class S>
+KOKKOS_INLINE_FUNCTION void BlendHydrogen(const S &T, const Real t0, const Real t1,
+                                          const S &cie, S *cooling) {
+  const S w = Weight<S>(T, t0, t1);
+  *cooling = (1.0 - w)*(*cooling) + w*cie;
+}
+
+//! Blend on the cooling other than its hydrogen part cooling_h, which is kept
+template <class S>
+KOKKOS_INLINE_FUNCTION void BlendExceptHydrogen(const S &T, const Real t0, const Real t1,
+                                                const S &cie, const S &cooling_h,
+                                                S *heating, S *cooling) {
+  S other = *cooling - cooling_h;
+  Blend<S>(T, t0, t1, cie, heating, &other);
+  *cooling = cooling_h + other;
+}
+
+//! CIE helium and metal electrons xe_He + Z_g xe_metal [per H]
+template <class S>
+KOKKOS_INLINE_FUNCTION S Electrons(const S &xe_he, const S &xe_metal, const Real zg) {
+  return xe_he + zg*xe_metal;
 }
 
 //! The table on the host: ln of the NCOL columns, uniform in log10 T
@@ -114,6 +149,12 @@ inline CIESource ReadCIESource(const std::string &path) {
   src.lt0 = lt[0];
   src.inv_dlt = 1.0/(lt[1] - lt[0]);
   return src;
+}
+
+//! The table named by <b>/cie_table (default: the TIGRESS NCR table)
+inline CIESource ReadCIESource(ParameterInput *pin, const std::string &b) {
+  return ReadCIESource(pin->GetOrAddString(
+      b, "cie_table", DataPath("inputs/chemistry2/cie/tigress_coolftn_ncr.txt")));
 }
 
 //! Device copy of a CIESource

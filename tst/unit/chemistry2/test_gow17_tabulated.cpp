@@ -25,7 +25,6 @@ namespace {
 
 using test_abund::X_C;
 using test_abund::X_HE;
-using test_abund::X_O;
 using test_abund::X_SI;
 using Tab = chemistry2::GOW17Tabulated;
 using Ana = chemistry2::GOW17Analytic;
@@ -76,12 +75,9 @@ double Percentile(std::vector<double> v, double p) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  Tab::Settings st{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
-                   3.0e20, true, false};
+  Tab::Settings st{};
   st.table = chemistry2::gow17::BuildGOW17Table(false);
-  const Ana::Settings sa{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
-                         3.0e20, true, false};
+  const Ana::Settings sa{};
   std::vector<double> dc, dd, de;
   std::uniform_real_distribution<double> u(0.0, 1.0);
   for (int n = 0; n < 2000; ++n) {

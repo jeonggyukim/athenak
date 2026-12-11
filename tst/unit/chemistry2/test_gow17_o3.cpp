@@ -56,9 +56,7 @@ int main(int argc, char *argv[]) {
 
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
-  const Real inf = Kokkos::Experimental::infinity_v<Real>;
-  Tab::Settings base{1.0, X_HE, X_C, X_O, X_SI, 1.0, inf, inf, 1.0, 1.0e9,
-                     3.0e20, true, false};
+  Tab::Settings base{};
   base.table = chemistry2::gow17::BuildGOW17Table(false);
   G::Settings st{base, {}, {}};
   const std::string cie_dir = dir + "../cie/chianti_v11/";
@@ -99,7 +97,8 @@ int main(int argc, char *argv[]) {
                   "HotWeight: 0 at temp_hot0 and with hot off, 1 at temp_hot1");
     report.ExpectNear(dmid, fd, 1.0e-6, 0.0, "HotWeight: dw/dT matches a difference");
 
-    // O-ion line cooling takes 1 - w: none above temp_hot1, (1 - w) mid-window
+    // a core that drops tracked elements from its CIE terms (MasksCIE) gives the O ions
+    // their full line cooling at every T
     G::Settings sh = st;
     sh.base.hot = true;
     sh.base.table = base.table;
@@ -111,27 +110,71 @@ int main(int argc, char *argv[]) {
     y[Tab::IO_PLUS] = 0.5*X_O;
     y[IO2] = 0.4*X_O;
     y[Tab::ISI_PLUS] = X_SI;
-    double worst_hot = 0.0, worst_mid = 0.0;
+    double worst = 0.0;
     for (const Real T : {2.6e4, 5.0e4, 1.0e6}) {
       const Real x_e = chemistry2::Electrons<G>(y);
       const Real e = chemistry2::Thermo::CvCold(0.0, X_HE, x_e, GAMMA)*T/U_ENERGY;
       const G::Substep sub = G::Prepare(y, e, gc);
-      Real dT_de, dc, dwt;
+      Real dT_de, dc;
       const Real Ts = Tab::TemperatureWithDerivative(y, e, gc.base, sub, &dT_de);
       const Real d = G::Edot(y, e, gc, sub) - Tab::Edot(y, e, gc.base, sub);
-      const Real want = -Tab::EnergyFactor(gc.base)*
-                        (1.0 - Tab::HotWeight(Ts, gc.base, &dwt))*
-                        G::IonCooling(y, Ts, gc, sub, &dc);
-      if (T > hs.temp_hot1) worst_hot = std::fmax(worst_hot, std::fabs(d));
-      else
-        worst_mid = std::fabs(d - want)/std::fabs(want);
+      const Real want = -Tab::EnergyFactor(gc.base)*G::IonCooling(y, Ts, gc, sub, &dc);
+      worst = std::fmax(worst, std::fabs(d - want)/std::fabs(want));
     }
-    std::printf("  hot GOW17,O3: Edot minus GOW17 Edot above temp_hot1 %.1e; mid-window "
-                "against -(1 - w) O-ion cooling %.1e (relative)\n", worst_hot,
-                worst_mid);
-    report.Expect(worst_hot == 0.0, "above temp_hot1 the O ions add no line cooling");
-    report.ExpectNear(worst_mid, 0.0, 0.0, 1.0e-12,
-                      "mid-window the O ions add (1 - w) of their line cooling");
+    std::printf("  hot GOW17,O3: Edot minus GOW17 Edot against -O-ion cooling %.1e "
+                "(relative)\n", worst);
+    report.ExpectNear(worst, 0.0, 0.0, 1.0e-12,
+                      "the O ions add their full line cooling at every T");
+
+    // the mask removes exactly oxygen's CIE electrons; the tracked metal charge is the
+    // stored O rows at their row charges
+    std::string root(__FILE__);
+    root = root.substr(0, root.find_last_of('/')) + "/../../../";
+    const chemistry2::ions::CIEGenerator gen(root + "inputs/chemistry2/cie/chianti_v11/",
+                                             hs.x_he);
+    namespace ions = chemistry2::ions;
+    namespace hot = chemistry2::hot;
+    const hot::CIESource all = gen.Source(0u), no_o = gen.Source(G::TRACKED_CIE_MASK);
+    const int io = ions::CIEPieceOf(8);
+    const Real T6 = 1.0e6;
+    const Real dxe = all.Eval(hot::XE_METAL, T6) - no_o.Eval(hot::XE_METAL, T6);
+    const Real xe_o = gen.Abundances()[io]*gen.MeanCharge(io, T6);
+    std::printf("  masked CIE at 1e6 K: XE_METAL drop %.4e, oxygen CIE electrons %.4e\n",
+                dxe, xe_o);
+    report.Expect(G::TRACKED_CIE_MASK == ions::CIEBit(io), "GOW17,O3 masks oxygen only");
+    report.ExpectNear(dxe, xe_o, 1.0e-10, 0.0,
+                      "the mask removes exactly oxygen's CIE electrons");
+    constexpr int IOH = G::IonRow<0>(3);  // O_high, row charge 3
+    Real yh[G::NSPEC];
+    for (int n = 0; n < G::NSPEC; ++n) yh[n] = y[n];
+    yh[IO2] = 0.3*X_O;
+    yh[IOH] = 0.1*X_O;
+    report.ExpectNear(G::TrackedMetalCharge(yh),
+                      yh[Tab::IO_PLUS] + 2.0*yh[IO2] + 3.0*yh[IOH], 1.0e-15, 0.0,
+                      "tracked metal charge is O+ + 2 O++ + 3 O_high");
+
+    // hot top-up on the masked table: above temp_hot1 (w = 1) the CIE electrons beyond
+    // the core's He+ and its untracked metal ions (C+, Si+), with tracked O excluded
+    G::Settings sm = st;
+    sm.base.hot = true;
+    sm.base.table = chemistry2::gow17::BuildGOW17Table(
+        false, chemistry2::gow17::ROWS_PER_OCTAVE, nullptr, &no_o);
+    const G::Cell mc = G::MakeCell(1.0, GAMMA, sm, uf, {1.0, 2.0e-16, 0.0});
+    const Real x_e0 = chemistry2::Electrons<G>(yh);
+    const Real e6 = chemistry2::Thermo::CvCold(0.0, X_HE, x_e0, GAMMA)*T6/U_ENERGY;
+    const G::Substep sub6 = G::Prepare(yh, e6, mc);
+    const Real T_hot = Tab::RawTemperature(yh, e6, sub6.g.e, mc.base);
+    Real v[hot::NCOL];
+    Tab::CIEAt(mc.base, T_hot, v);
+    const Real want_hot = std::fmax(0.0, v[hot::XE_HE] - yh[Tab::IHE_PLUS]) +
+                          std::fmax(0.0, sm.base.zg*v[hot::XE_METAL] -
+                                             (yh[Tab::IC_PLUS] + yh[Tab::ISI_PLUS]));
+    std::printf("  masked hot top-up at %.3g K: e_hot %.6e, expected %.6e\n", T_hot,
+                sub6.g.e_hot, want_hot);
+    // 1e-8: the three fixed-point passes leave T converged to about 1e-10; leaving the
+    // oxygen charge in would shift e_hot by 6e-3 (relative)
+    report.ExpectNear(sub6.g.e_hot, want_hot, 1.0e-8, 0.0,
+                      "hot top-up excludes the tracked oxygen charge");
   }
 
   int n_bad = 0, n_states = 0;

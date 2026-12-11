@@ -81,8 +81,9 @@ int main(int argc, char *argv[]) {
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
   // Z_d = 1e-10: grain-assisted recombination off (NCR divides by Z_d, so not 0)
-  Net::Settings st{{1.0e-10, 1.0, 0.1, 3.0e-17, true, true, 3.5e4, 5.7e-11, 3.086e20,
-                    true, false, 10.0, 0.0}, {}, {}};
+  Net::Settings st{};
+  st.base.zd = 1.0e-10;
+  st.base.x_he = 0.1;
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<7>(st.base);
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);

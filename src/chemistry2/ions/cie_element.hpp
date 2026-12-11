@@ -12,6 +12,11 @@
 //!        electron in the low-density limit [erg cm^3 s^-1] (bound-bound, free-free,
 //!        free-bound, two-photon; its header says bound-bound), on 121 points of
 //!        log10 T = 3 ... 9. Ported from Tigris gow17_cie_tables.hpp (CIEElement).
+//!
+//!        cool_<El>.txt files the free-bound radiation of X^(q+1) + e -> X^q under the
+//!        recombined stage q, whose rate goes with n_e n(X^(q+1)). Where
+//!        cool_FB_<El>.txt (that part alone, same layout) is present, Cooling moves it
+//!        to stage q + 1.
 
 #include <algorithm>
 #include <cmath>
@@ -42,9 +47,28 @@ class CIEElement {
       throw std::runtime_error("CIEElement: ioneq and cool tables of " + file +
                                " do not share the T grid and the Z+1 stages");
     }
+    const std::string fb = dir + "cool_FB_" + file + ".txt";
+    if (std::ifstream(fb).good()) {
+      std::vector<Real> log_t_fb;
+      Read(fb, &log_t_fb, &fb_);
+      bool fb_ok = (log_t_fb == log_t_);
+      for (std::size_t i = 0; fb_ok && i < fb_.size(); ++i) {
+        fb_ok = fb_[i].size() == x_[i].size();
+      }
+      if (!fb_ok) {
+        throw std::runtime_error("CIEElement: " + fb +
+                                 " does not share the T grid and the Z+1 stages");
+      }
+    }
   }
 
   int z() const { return z_; }
+
+  //! log10 T of the table rows [K], uniform
+  const std::vector<Real> &LogT() const { return log_t_; }
+
+  //! Whether cool_FB_<El>.txt was read (Cooling then moves free-bound to stage q + 1)
+  bool HasFreeBound() const { return !fb_.empty(); }
 
   //! Fractions x[q] and cooling lambda[q] of every stage at T, held at the end values
   //! outside 1e3 - 1e9 K; linear in log x, log lambda against log T between grid
@@ -68,6 +92,36 @@ class CIEElement {
       sum += (*x)[q];
     }
     for (int q = 0; q <= z_; ++q) (*x)[q] /= sum;
+  }
+
+  //! CIE cooling per El atom per electron [erg cm^3 s^-1]: sum_q f_q Lambda_q, with
+  //! the free-bound part weighted by the recombining stage (f_(q+1)) when
+  //! cool_FB_<El>.txt was read
+  Real Cooling(const Real T) const {
+    std::vector<Real> x, lambda;
+    Stages(T, &x, &lambda);
+    Real c = 0.0;
+    if (fb_.empty()) {
+      for (int q = 0; q <= z_; ++q) c += x[q]*lambda[q];
+      return c;
+    }
+    // lambda_q - fb_q first: the two agree to the printed digits where free-bound is
+    // all of a stage's cooling (neutral stages at low T)
+    const std::vector<Real> fb = Interp(fb_, T);
+    for (int q = 0; q < z_; ++q) {
+      c += x[q]*std::max(lambda[q] - fb[q], static_cast<Real>(0.0)) + x[q + 1]*fb[q];
+    }
+    c += x[z_]*lambda[z_];
+    return c;
+  }
+
+  //! CIE free electrons per El atom: the mean charge sum_q q f_q
+  Real MeanCharge(const Real T) const {
+    std::vector<Real> x, lambda;
+    Stages(T, &x, &lambda);
+    Real m = 0.0;
+    for (int q = 1; q <= z_; ++q) m += q*x[q];
+    return m;
   }
 
   //! Share of the stages above top_charge held in their lowest stage, top_charge + 1:
@@ -106,6 +160,25 @@ class CIEElement {
   }
 
  private:
+  //! Columns of table at T, linear in log value against log T (zeros stay zero)
+  std::vector<Real> Interp(const std::vector<std::vector<Real>> &table,
+                           const Real T) const {
+    constexpr Real TINY = 1.0e-300;
+    const int n = static_cast<int>(log_t_.size());
+    const Real u = (std::log10(T) - log_t_[0])/(log_t_[1] - log_t_[0]);
+    const int i0 = std::min(std::max(static_cast<int>(std::floor(u)), 0), n - 2);
+    const Real w = std::min(std::max(u - i0, static_cast<Real>(0.0)),
+                            static_cast<Real>(1.0));
+    std::vector<Real> v(table[0].size());
+    for (std::size_t q = 0; q < v.size(); ++q) {
+      const Real a = table[i0][q], b = table[i0 + 1][q];
+      v[q] = (a <= 0.0 && b <= 0.0) ? 0.0
+                                    : std::pow(std::max(a, TINY), 1.0 - w)*
+                                          std::pow(std::max(b, TINY), w);
+    }
+    return v;
+  }
+
   static void Read(const std::string &fname, std::vector<Real> *log_t,
                    std::vector<std::vector<Real>> *cols) {
     std::ifstream f(fname);
@@ -131,6 +204,7 @@ class CIEElement {
   int z_;
   std::vector<Real> log_t_;
   std::vector<std::vector<Real>> x_, lambda_;  // [grid point][charge]
+  std::vector<std::vector<Real>> fb_;          // free-bound part of lambda_, if read
 };
 
 }  // namespace ions
