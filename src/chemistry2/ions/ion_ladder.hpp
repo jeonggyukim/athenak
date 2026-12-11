@@ -61,6 +61,13 @@ KOKKOS_INLINE_FUNCTION void LadderStep(const Real *xn, const Real *up, const Rea
   }
 }
 
+//! A core's own reactions of the El+ it stores, per code time: ionization of El to El+
+//! (up0), recombination of El+ to El (dn1), formation of El+ from molecules per H (src1)
+//! and destruction of El+ to molecules (loss1)
+struct StageOneTerms {
+  Real up0, dn1, src1, loss1;
+};
+
 //! Rate coefficients of one ion at the cell temperature [cm^3 s^-1]: collisional
 //! ionization, charge-transfer ionization by H+, radiative plus dielectronic
 //! recombination, charge-transfer recombination by H I

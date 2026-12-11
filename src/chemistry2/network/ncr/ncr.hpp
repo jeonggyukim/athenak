@@ -326,6 +326,14 @@ struct NCRNetwork {
 
   // Hooks for an ion ladder of element Z attached to NCR (oxygen only)
 
+  //! Hot-gas weight w(T) and dw/dT [K^-1]; exactly 0 below temp_hot0
+  KOKKOS_INLINE_FUNCTION static Real HotWeight(const Real T, const Cell &c, Real *dw_dT) {
+    const dual::Dual w =
+        hot::Weight<dual::Dual>(dual::Dual(T, 1.0), c.s.temp_hot0, c.s.temp_hot1);
+    *dw_dT = w.d;
+    return w.v;
+  }
+
   //! Gas-phase abundance of element Z per H
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real ElementAbundance(const Cell &c) {
@@ -370,11 +378,21 @@ struct NCRNetwork {
     return Kokkos::fmax(e*(*dT_de), 1.0);
   }
 
-  //! Collision partners of the ladder from the current y: n_H, n_e, x_H+, x_H I
+  //! Collision partners of the ladder from the current y: n_H, n_e, x_H+, x_H I (NCR
+  //! stores the electrons, so the full species list and the substep are not needed)
+  template <class Full = void>
   KOKKOS_INLINE_FUNCTION static ions::ChainCell MakeChainCell(const Real *y,
-                                                              const Cell &c) {
+                                                              const Cell &c,
+                                                              const Substep &) {
     const Real x_hi = Kokkos::fmax(1.0 - 2.0*y[IH2] - y[IH_PLUS], ncr::TINY);
     return ions::ChainCell{c.n_h, y[IE]*c.n_h, y[IH_PLUS], x_hi, c.u_time};
+  }
+
+  //! Element Z in atoms and ions per H, the ladder's total (NCR stores no molecule of Z
+  //! as a species, so the whole abundance)
+  template <int Z>
+  KOKKOS_INLINE_FUNCTION static Real AtomicPool(const Real *, const Cell &c) {
+    return ElementAbundance<Z>(c);
   }
 
   //! Drop NCR's own cooling of element Z (the nebular fit holds the O II, O III lines)
@@ -385,7 +403,9 @@ struct NCRNetwork {
   }
 
   //! Everything a substep needs at the current state: T, H I, the T-only coefficients,
-  //! the closures, and the creation and destruction rates of H+ and H2
+  //! the closures, and the creation and destruction rates of H+ and H2 (Full is unused:
+  //! NCR reads the stored electrons)
+  template <class Full = void>
   KOKKOS_INLINE_FUNCTION static Substep Prepare(const Real *y, const Real e,
                                                 const Cell &c) {
     Substep sub;

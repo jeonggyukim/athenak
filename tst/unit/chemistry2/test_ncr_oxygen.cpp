@@ -42,10 +42,10 @@ int main(int argc, char *argv[]) {
                    chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);  // as Net::ReadSettings
-  st.ions = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
-                                            st.base.table.grid, 8, 2);
-  st.cool = chemistry2::ions::BuildIonCoolingTable(st.base.table.grid,
-                                                   dir + "ion_cooling/", {"o_2", "o_3"});
+  st.ions[0] = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
+                                               st.base.table.grid, 8, 2);
+  st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
+      st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
   const Real n_h = 1.0;
   const chemistry2::UnitFactors uf = chemistry2::MakeUnitFactors(
       n_h*MU_H*units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY, MU_H);
@@ -61,7 +61,7 @@ int main(int argc, char *argv[]) {
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
   const int nsub = chemistry2::SemiImplicit<Net>::Solve(si, c, 0.0, 1.0, y, e);
   const Real T = Net::Temperature(y, e, c);
-  const Real x_o = c.x_el, x_oi = x_o - y[3] - y[4];
+  const Real x_o = c.x_el[0], x_oi = x_o - y[3] - y[4];
   const Real x_hi = 1.0 - 2.0*y[Net::IH2] - y[Net::IH_PLUS];
   std::printf("  %d substeps, T %.4g K, x_H+ %.3g, x_e %.3g, O I %.3g O+ %.3g O++ %.3g\n",
               nsub, T, y[Net::IH_PLUS], y[Net::IE], x_oi, y[3], y[4]);
@@ -100,16 +100,17 @@ int main(int argc, char *argv[]) {
     yc[Net::IE] = 1.0;  // n_e = n_H = 1
     yc[3] = 1.0e-4;
     Real d;
-    const double got = Net::IonCooling(yc, 1.0e4, c, &d)/(1.0*1.0e-4);
+    const Net::Substep sub = Net::Prepare(yc, 1.0, c);  // NCR's ion cooling ignores it
+    const double got = Net::IonCooling(yc, 1.0e4, c, sub, &d)/(1.0*1.0e-4);
     std::printf("  Lambda(O II, 1e4 K, n_e 1) table %.5e, CHIANTI %.5e\n", got,
                 std::pow(10.0, want_log));
     report.ExpectNear(got, std::pow(10.0, want_log), 2e-2, 0.0,
                       "O II cooling vs CHIANTI");
     const Real T = 1.37e4, h = 1e-7*T;
     Real d0, dp, dm;
-    Net::IonCooling(yc, T, c, &d0);
-    const Real fd = (Net::IonCooling(yc, T + h, c, &dp) -
-                     Net::IonCooling(yc, T - h, c, &dm))/(2*h);
+    Net::IonCooling(yc, T, c, sub, &d0);
+    const Real fd = (Net::IonCooling(yc, T + h, c, sub, &dp) -
+                     Net::IonCooling(yc, T - h, c, sub, &dm))/(2*h);
     report.ExpectNear(d0, fd, 1e-5, 0.0, "ion cooling T derivative");
   }
   return report.ExitCode();

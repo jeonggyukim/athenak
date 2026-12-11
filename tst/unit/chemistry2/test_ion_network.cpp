@@ -9,6 +9,8 @@
 //!        test_ncr_oxygen_fixed_t.cpp check the chemistry of NCR,O3.
 
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 #include "athena.hpp"
 #include "check.hpp"
@@ -42,6 +44,13 @@ int main(int argc, char *argv[]) {
   for (int n = 0; n < chemistry2::NCRTabulated::NSPEC; ++n) {
     rows = rows && Net::rows[n].name == chemistry2::NCRTabulated::rows[n].name;
   }
+  static_assert(Net::ADOPTED[0] == -1 && Net::FIRST[0] == Net::APPENDED[0]);
+  // the core's MaxStep, Temperature and H2/H+ block are found, not silently dropped
+  static_assert(Net::MAX_STEP && Net::HAS_TEMPERATURE && Net::CUSTOM_UPDATE<Net::IH2>);
+  static_assert(std::is_same_v<Net::UpdateOrder,
+                               std::integer_sequence<int, Net::IH2, Net::ILADDER>>);
+  static_assert(Net::IonRow<0>(1) == Net::ILADDER &&
+                Net::IonRow<0>(2) == Net::ILADDER + 1);
   constexpr int I = Net::ILADDER;
   rows = rows && Net::rows[I].name == "O+" && Net::rows[I].charge == 1 &&
          Net::rows[I].comp[chemistry2::ELEM_O] == 1 &&
@@ -49,5 +58,21 @@ int main(int argc, char *argv[]) {
   static_assert(chemistry2::ions::Ladder<8, 3>::FILE_STEM == "o" &&
                 chemistry2::ions::Ladder<8, 3>::N_COOL == 2);
   report.Expect(rows, "core rows first, then O+ and O++");
+
+  // two ladders: names, rows and update order only (the NCR hooks hold oxygen alone)
+  using Two = chemistry2::IonNetwork<chemistry2::NCRTabulated,
+                                     chemistry2::ions::Ladder<8, 3>,
+                                     chemistry2::ions::Ladder<16, 4>>;
+  constexpr int B = chemistry2::NCRTabulated::NSPEC;
+  static_assert(Two::NAME == "NCR,O3,S4");
+  static_assert(Two::NSPEC == B + 2 + 3 && Two::FIRST[0] == B && Two::FIRST[1] == B + 2);
+  static_assert(std::is_same_v<Two::UpdateOrder,
+                               std::integer_sequence<int, Two::IH2, B, B + 2>>);
+  static_assert(Two::CUSTOM_UPDATE<B> && Two::CUSTOM_UPDATE<B + 2> &&
+                !Two::CUSTOM_UPDATE<B + 1> && Two::LADDER_OF<B + 2> == 1);
+  const bool two = Two::rows[B + 1].name == "O++" && Two::rows[B + 2].name == "S+" &&
+                   Two::rows[B + 4].name == "S3+" && Two::rows[B + 4].charge == 3 &&
+                   Two::rows[B + 4].comp[chemistry2::ELEM_S] == 1;
+  report.Expect(two, "two ladders: O+, O++, then S+ to S3+");
   return report.ExitCode();
 }
