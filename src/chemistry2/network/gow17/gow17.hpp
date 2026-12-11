@@ -12,7 +12,8 @@
 //!
 //!   Ions made by ionizing an unstored neutral are written in reservoir form,
 //!   dx+/dt = a (x0 + x+) + C' - (a + D) x+, so that backward Euler also steps the
-//!   neutral by backward Euler. CO and HCO+ are updated together (Update<ICO>).
+//!   neutral by backward Euler. H+ and H2 are updated together, with H3+
+//!   (Update<IH_PLUS>), and so are CO and HCO+ (Update<ICO>).
 
 #include <array>
 #include <stdexcept>
@@ -86,12 +87,15 @@ struct GOW17Network {
   static_assert(SpeciesIndex(rows, "HCO+") == IHCO_PLUS);
   static_assert(SpeciesIndex(rows, "Si+") == ISI_PLUS);
 
-  // He+ feeds H+, C+ and O+; H3+ before the ions it creates; CHx and OHx before CO;
-  // HCO+ is updated with CO; H2+ after H2, so that it matches the new H2.
-  using UpdateOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH3_PLUS, IH_PLUS,
-                                            IO_PLUS, IC_PLUS, ICHX, IOHX, ICO, IH2,
-                                            IH2_PLUS>;
+  // He+ feeds H+, C+ and O+; H+ and H2 are updated together (Update<IH_PLUS>), which
+  // also updates H3+ before or after them (Settings::h3p); CHx and OHx before CO; HCO+
+  // is updated with CO; H2+ last, so that it matches the new H2.
+  using UpdateOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH_PLUS, IO_PLUS,
+                                            IC_PLUS, ICHX, IOHX, ICO, IH2_PLUS>;
   using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX>;
+  //! Where Update<IH_PLUS> updates H3+: after the H+/H2 block, before it, both, or
+  //! before it only where H is ionized within the substep
+  enum class H3pPosition { AFTER, BEFORE, TWICE, SWITCHED };
 
   struct Settings {
     // defaults match the <chemistry2> keys read by ReadValues
@@ -129,6 +133,10 @@ struct GOW17Network {
     // H2 rovibrational cooling: Moseley et al. (2021), zero above temp_hot1, as NCR; or
     // the Glover & Abel (2008) fits of src/chemistry, for parity with it
     processes::H2Cooling h2_cooling = processes::H2Cooling::MOSELEY;
+    H3pPosition h3p = H3pPosition::TWICE;  // where Update<IH_PLUS> updates H3+
+    // constant Lyman-continuum photoionization of H and H2 [s^-1], no photoheating;
+    // for one-zone tests of ionized gas
+    Real k_lyc_h = 0.0, k_lyc_h2 = 0.0;
   };
 
   //! Read <chemistry2> GOW17_* keys; load the data files and build the rate table only
@@ -143,6 +151,24 @@ struct GOW17Network {
     s.zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
     s.h2_cooling = processes::ParseH2Cooling(
         pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley"), "GOW17_H2_cooling");
+    const std::string h3p = pin->GetOrAddString(b, "GOW17_H3p_position", "twice");
+    if (h3p == "after") {
+      s.h3p = H3pPosition::AFTER;
+    } else if (h3p == "before") {
+      s.h3p = H3pPosition::BEFORE;
+    } else if (h3p == "twice") {
+      s.h3p = H3pPosition::TWICE;
+    } else if (h3p == "switched") {
+      s.h3p = H3pPosition::SWITCHED;
+    } else {
+      throw std::runtime_error("GOW17_H3p_position must be after, before, twice or "
+                               "switched, not " + h3p);
+    }
+    s.k_lyc_h = pin->GetOrAddReal(b, "GOW17_k_LyC_H", 0.0);
+    s.k_lyc_h2 = pin->GetOrAddReal(b, "GOW17_k_LyC_H2", 0.0);
+    if (s.k_lyc_h < 0.0 || s.k_lyc_h2 < 0.0) {
+      throw std::runtime_error("GOW17_k_LyC_H and GOW17_k_LyC_H2 must be >= 0");
+    }
     // the data files are read only for the selected version of GOW17
     const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0 &&
                           pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
@@ -745,14 +771,14 @@ struct GOW17Network {
       c = a*(g.si + y[ISI_PLUS]);
       d = k[I2_SIP_E]*g.e + kgr[IGR_SIP] + a;
     } else if constexpr (K == IH2_PLUS) {
-      c = kcr[ICR_H2]*y[IH2] + k[I2_HEP_H2_H2P]*y[IHE_PLUS]*y[IH2];
+      c = (kcr[ICR_H2] + cl.s.k_lyc_h2)*y[IH2] + k[I2_HEP_H2_H2P]*y[IHE_PLUS]*y[IH2];
       d = k[I2_H2P_H2]*y[IH2] + k[I2_H2P_H]*g.h;
     } else if constexpr (K == IH3_PLUS) {
       c = k[I2_H2P_H2]*y[IH2_PLUS]*y[IH2];
       d = k[I2_H3P_C]*g.c + k[I2_H3P_O]*g.o + k[I2_H3P_CO]*y[ICO] + k[I2_H3P_E]*g.e +
           k[I2_H3P_E_3H]*g.e + k[I2_H3P_O_H2]*g.o;
     } else if constexpr (K == IH_PLUS) {
-      const Real a = kcr[ICR_H] + k[I2_H_E]*g.e;
+      const Real a = kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h;
       c = a*(g.h + y[IH_PLUS]) + k[I2_HEP_H2]*y[IHE_PLUS]*y[IH2] +
           k[I2_H2P_H]*y[IH2_PLUS]*g.h + k[I2_OP_H]*y[IO_PLUS]*g.h;
       d = k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP] + a;
@@ -791,7 +817,8 @@ struct GOW17Network {
       d = kcr[ICR_H2] + k[I2_HEP_H2]*y[IHE_PLUS] + k[I2_CP_H2]*y[IC_PLUS] +
           k[I2_H2P_H2]*y[IH2_PLUS] + k[I2_H2_H]*g.h + 2.0*k[I2_H2_H2]*y[IH2] +
           k[I2_HEP_H2_H2P]*y[IHE_PLUS] + k[I2_CP_H2_E]*y[IC_PLUS] +
-          k[I2_OP_H2_OH]*y[IO_PLUS] + k[I2_OP_H2]*y[IO_PLUS] + kph[IPH_H2];
+          k[I2_OP_H2_OH]*y[IO_PLUS] + k[I2_OP_H2]*y[IO_PLUS] + kph[IPH_H2] +
+          cl.s.k_lyc_h2;
     } else {
       static_assert(K < 0, "GOW17 has no rates for this species");
     }
@@ -800,11 +827,9 @@ struct GOW17Network {
 
   //! Updates that are not one backward Euler step of one species
   template <int K>
-  static constexpr bool CUSTOM_UPDATE = (K == ICO);
+  static constexpr bool CUSTOM_UPDATE = (K == ICO || K == IH_PLUS);
 
-  //! The CO/HCO+ block: CO and HCO+ by one backward Euler step, with CO formation from
-  //! CHx + O and OHx + C linearized in T = CO + HCO+, since each CO or HCO+ formed takes
-  //! one C and one O from the neutral atoms
+  //! Block updates: CO and HCO+ (K == ICO); H3+, H+ and H2 (K == IH_PLUS)
   template <int K>
   KOKKOS_INLINE_FUNCTION static void Update(Real *y, const Real *y_n, const Real,
                                             const Cell &cl, const Substep &sub,
@@ -815,6 +840,9 @@ struct GOW17Network {
     const Real *kcr = sub.r.kcr;
     const Real u = cl.u_time;
     if constexpr (K == ICO) {
+      // CO and HCO+ by one backward Euler step, with CO formation from CHx + O and
+      // OHx + C linearized in T = CO + HCO+, since each CO or HCO+ formed takes one C
+      // and one O from the neutral atoms
       // neutral C and O after this substep's C+, O+, CHx and OHx updates
       const Real c0 = Kokkos::fmax(g.c - (y[IC_PLUS] - y_n[IC_PLUS]) -
                                    (y[ICHX] - y_n[ICHX]), 0.0);
@@ -838,7 +866,81 @@ struct GOW17Network {
       const Real det = a11*a22 + a12*cc*h;
       y[ICO] = Kokkos::fmax((r1*a22 - a12*r2)/det, 0.0);
       y[IHCO_PLUS] = (r2 + cc*h*y[ICO])/a22;
+    } else if constexpr (K == IH_PLUS) {
+      // SWITCHED: H3+ first where more than IONIZED_FRAC of atomic H is ionized in one
+      // substep, since S2 then sees an H3+ that has not yet followed the new H2
+      constexpr Real IONIZED_FRAC = 0.1;
+      const H3pPosition pos = cl.s.h3p;
+      bool ionizing = false;
+      if (pos == H3pPosition::SWITCHED) {
+        ionizing = u*(kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h)*h > IONIZED_FRAC;
+      }
+      if (pos == H3pPosition::BEFORE || pos == H3pPosition::TWICE ||
+          (pos == H3pPosition::SWITCHED && ionizing)) {
+        UpdateH3p(y, y_n, cl, sub, h);
+      }
+      HHBlock(y, y_n, cl, sub, h);
+      if (pos == H3pPosition::AFTER || pos == H3pPosition::TWICE ||
+          (pos == H3pPosition::SWITCHED && !ionizing)) {
+        UpdateH3p(y, y_n, cl, sub, h);
+      }
     }
+  }
+
+  //! H3+ by one backward Euler step
+  KOKKOS_INLINE_FUNCTION static void UpdateH3p(Real *y, const Real *y_n, const Cell &cl,
+                                               const Substep &sub, const Real h) {
+    const CD r = Rates<IH3_PLUS>(y, 0.0, cl, sub);
+    y[IH3_PLUS] = (y_n[IH3_PLUS] + h*r.c)/(1.0 + h*r.d);
+  }
+
+  //! The H+/H2 block: H+ and H2 by one backward Euler step, with atomic H at the end of
+  //! the step from the H budget, x_H = X - H+ - 2 H2. Ionization of H (A+) and the H2
+  //! formation routes that take atomic H (A2) are implicit in both species.
+  KOKKOS_INLINE_FUNCTION static void HHBlock(Real *y, const Real *y_n, const Cell &cl,
+                                             const Substep &sub, const Real h) {
+    using namespace gow17;  // NOLINT(build/namespaces)
+    const Ghosts &g = sub.g;
+    const Real *k = sub.r.k2;
+    const Real *kcr = sub.r.kcr;
+    const Real *kgr = sub.r.kgr;
+    const Real u = cl.u_time;
+    // H held by H, H+ and H2: the substep-start budget less what H3+ took this substep
+    const Real x_tot = Kokkos::fmax(g.h + y_n[IH_PLUS] + 2.0*y_n[IH2] -
+                                    3.0*(y[IH3_PLUS] - y_n[IH3_PLUS]), 0.0);
+    const Real h2n = y_n[IH2];
+    // dH+/dt = A+ x_H + e+ H2 - D+ H+
+    const Real ap = u*(kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h +
+                       k[I2_H2P_H]*y[IH2_PLUS] + k[I2_OP_H]*y[IO_PLUS]);
+    const Real ep = u*k[I2_HEP_H2]*y[IHE_PLUS];
+    const Real dp = u*(k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP]);
+    // dH2/dt = A2 x_H + S2 - D2 H2, with H2 + H2 linearized about H2^n
+    const Real a2 = u*(kgr[IGR_H2] + k[I2_CH_H]*y[ICHX] + k[I2_H2P_H]*y[IH2_PLUS]);
+    const Real s2 = u*((k[I2_H3P_C]*g.c + k[I2_H3P_O]*g.o + k[I2_H3P_CO]*y[ICO] +
+                        k[I2_H3P_E]*g.e + k[I2_H3P_O_H2]*g.o)*y[IH3_PLUS] +
+                       k[I2_H2_H2]*h2n*h2n);
+    const Real d2 = u*(kcr[ICR_H2] + (k[I2_HEP_H2] + k[I2_HEP_H2_H2P])*y[IHE_PLUS] +
+                       (k[I2_CP_H2] + k[I2_CP_H2_E])*y[IC_PLUS] +
+                       k[I2_H2P_H2]*y[IH2_PLUS] + k[I2_H2_H]*g.h + 2.0*k[I2_H2_H2]*h2n +
+                       (k[I2_OP_H2_OH] + k[I2_OP_H2])*y[IO_PLUS] + cl.kph[IPH_H2] +
+                       cl.s.k_lyc_h2);
+    // [1 + (D+ + A+) h] H+ + (2 A+ - e+) h H2 = H+^n + h A+ X
+    // A2 h H+ + [1 + (D2 + 2 A2) h] H2 = H2^n + h (A2 X + S2); det >= 1
+    const Real a11 = 1.0 + (dp + ap)*h, a12 = (2.0*ap - ep)*h;
+    const Real a21 = a2*h, a22 = 1.0 + (d2 + 2.0*a2)*h;
+    const Real r1 = y_n[IH_PLUS] + h*ap*x_tot, r2 = h2n + h*(a2*x_tot + s2);
+    const Real inv_det = 1.0/(a11*a22 - a12*a21);
+    Real hp = Kokkos::fmax((r1*a22 - a12*r2)*inv_det, 0.0);
+    Real h2 = Kokkos::fmax((a11*r2 - a21*r1)*inv_det, 0.0);
+    // S2 is not taken from atomic H, so H+ + 2 H2 can exceed X: keep x_H >= 0
+    const Real sum = hp + 2.0*h2;
+    if (sum > x_tot) {
+      const Real f = x_tot/sum;
+      hp *= f;
+      h2 *= f;
+    }
+    y[IH_PLUS] = hp;
+    y[IH2] = h2;
   }
 
   // no closures: the ghosts are recomputed from y at the next substep

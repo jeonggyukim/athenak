@@ -259,6 +259,70 @@ int main(int argc, char *argv[]) {
     report.Expect(worst_c <= 1.0e-10 && worst_o <= 1.0e-10, "carbon and oxygen budgets");
   }
 
+  // The H+/H2 block (Update<IH_PLUS>, H3+ included) on random states: (y - y^n)/h
+  // tends to the right-hand side as h -> 0; for large h, H+ and H2 stay >= 0 and
+  // H+ + 2 H2 stays within the H budget; a converged equilibrium is a fixed point.
+  {
+    const std::mt19937_64 rng_saved = rng;  // later sections keep their draws
+    constexpr int N_BLOCK = 200;
+    constexpr int IHB[] = {New::IH_PLUS, New::IH2, New::IH3_PLUS};
+    double worst_small = 0.0, worst_x = 0.0, worst_fixed = 0.0;
+    int n_bad = 0;
+    for (int n = 0; n < N_BLOCK; ++n) {
+      const State s = Draw();
+      const New::Cell c = NewCell(s);
+      const New::Substep sub = New::Prepare(s.y, s.e, c);
+      Real f[NSPEC];
+      NewRhs(s.y, s.e, c, sub, f, std::make_integer_sequence<int, NSPEC>{});
+      Real y[NSPEC];
+      // h d = 1e-6 for the fastest loss rate d of H+, H2 and H3+; the floor covers
+      // round-off in y - y^n
+      const Real d_max =
+          std::fmax(New::Rates<New::IH_PLUS>(s.y, s.e, c, sub).d,
+                    std::fmax(New::Rates<New::IH2>(s.y, s.e, c, sub).d,
+                              New::Rates<New::IH3_PLUS>(s.y, s.e, c, sub).d));
+      const Real h_small = 1.0e-6/d_max;
+      for (int k = 0; k < NSPEC; ++k) y[k] = s.y[k];
+      New::Update<New::IH_PLUS>(y, s.y, s.e, c, sub, h_small);
+      for (int k : IHB) {
+        worst_small = std::fmax(worst_small, RelDiff((y[k] - s.y[k])/h_small, f[k],
+                                                     1.0e-12*(1.0 + s.y[k]/h_small)));
+      }
+      for (const Real h : {1.0, 1.0e3}) {
+        for (int k = 0; k < NSPEC; ++k) y[k] = s.y[k];
+        New::Update<New::IH_PLUS>(y, s.y, s.e, c, sub, h);
+        if (!(y[New::IH_PLUS] >= 0.0) || !(y[New::IH2] >= 0.0) ||
+            !(y[New::IH3_PLUS] >= 0.0)) {
+          ++n_bad;
+        }
+        const Real x_h = sub.g.h + s.y[New::IH_PLUS] + 2.0*s.y[New::IH2] -
+                         3.0*(y[New::IH3_PLUS] - s.y[New::IH3_PLUS]) - y[New::IH_PLUS] -
+                         2.0*y[New::IH2];
+        worst_x = std::fmax(worst_x, -x_h);
+      }
+      if (n < 20) {
+        Real yb[NSPEC];
+        for (int k = 0; k < NSPEC; ++k) yb[k] = s.y[k];
+        Real eb = s.e;
+        chemistry2::KokkosBDF<New>::Solve(chemistry2::KokkosBDFSettings{0.0, 1.0e-10,
+                                                                        1.0e-20},
+                                          c, 0.0, 1.0e3, yb, eb);
+        const New::Substep sb = New::Prepare(yb, eb, c);
+        for (int k = 0; k < NSPEC; ++k) y[k] = yb[k];
+        New::Update<New::IH_PLUS>(y, yb, eb, c, sb, 1.0);
+        for (int k : IHB) {
+          worst_fixed = std::fmax(worst_fixed, RelDiff(y[k], yb[k], 1.0e-12));
+        }
+      }
+    }
+    std::printf("  H+/H2 block: h -> 0 vs dy/dt %.2e; H budget excess %.2e; equilibrium "
+                "moved %.2e\n", worst_small, worst_x, worst_fixed);
+    report.Expect(worst_small <= 1.0e-3, "H+/H2 block, h -> 0 tends to dy/dt");
+    report.Expect(n_bad == 0 && worst_x <= 1.0e-12, "H+/H2 block, >= 0 and in budget");
+    report.Expect(worst_fixed <= 1.0e-4, "H+/H2 block, equilibrium is a fixed point");
+    rng = rng_saved;
+  }
+
   // Kokkos BDF on both, tight tolerances: two converged solutions of the same equations
   {
     constexpr int N_BDF = 20;
