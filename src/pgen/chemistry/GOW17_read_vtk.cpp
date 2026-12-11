@@ -31,6 +31,7 @@
 #include "chemistry/chemistry.hpp"
 #include "chemistry2/chemistry2.hpp"
 #include "eos/eos.hpp"
+#include "globals.hpp"
 #include "hydro/hydro.hpp"
 #include "mesh/mesh.hpp"
 #include "parameter_input.hpp"
@@ -282,6 +283,21 @@ void ProblemGenerator::GOW17ReadVTK(ParameterInput *pin, const bool restart) {
           }
         }
       });
+
+  // optional: chemistry and temperature of each cell solved to equilibrium at fixed
+  // density
+  if (pmbp->pchemistry2 != nullptr && pin->GetOrAddBoolean("problem", "equil", false)) {
+    const chemistry2::EquilibriumSettings q{
+        pin->GetOrAddReal("problem", "dt_max_equil", 1.0e5),
+        pin->GetOrAddInteger("problem", "nsub_max_equil", 2000),
+        pin->GetOrAddReal("problem", "tol_equil", 1.0e-6), false};
+    const chemistry2::EquilibriumStats st = pmbp->pchemistry2->Equilibrate(q);
+    if (global_variable::my_rank == 0) {
+      std::cout << "GOW17_read_vtk: gas in equilibrium after at most " << st.max_substeps
+                << " substeps; " << st.not_converged << " cells not converged"
+                << std::endl;
+    }
+  }
 
   pmbp->phydro->peos->PrimToCons(w0, u0, is, ie, js, je, ks, ke);
 

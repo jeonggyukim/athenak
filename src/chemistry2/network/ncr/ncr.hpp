@@ -35,6 +35,11 @@
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/atomic_terms.hpp"
+#include "chemistry2/thermo/terms/dust_terms.hpp"
+#include "chemistry2/thermo/terms/heating_terms.hpp"
+#include "chemistry2/thermo/terms/ionized_terms.hpp"
+#include "chemistry2/thermo/terms/molecular_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/code_units.hpp"
 #include "chemistry2/util/data_path.hpp"
@@ -598,28 +603,28 @@ struct NCRNetwork {
     const Real n_hi = n_h*x_hi, n_h2 = n_h*x_h2, n_e = n_h*x_e;
     const Real k_ph_h2 = c.xi_diss_h2;
     // heating
-    const Thermo::H2GeffRateCoefficientsT<S> geff{col(gow17::C_H2GEFF),
-                                                  col(gow17::C_H2GEFF + 1)};
     S kgr_n = sub.kgr*n_h;
     if constexpr (DERIV) {
       if (c.s.kgr_h2_t && T < c.s.temp_hot1) {
         kgr_n.d = c.s.kgr_h2*c.s.zd*n_h*col(ncr::C_KGR_FAC).d;
       }
     }
-    S heating = Thermo::HeatingCRFrom(x_e, x_hi, x_h2, c.xi_cr,
-                                      Thermo::CRHeatPerH2(n_h));
-    heating += Thermo::HeatingPE(c.chi, c.s.zd, Ts, n_e);
-    heating += Thermo::HeatingH2grFrom(x_hi, x_h2, n_h, kgr_n, k_ph_h2, geff);
-    heating += Thermo::HeatingH2pumpFrom(x_hi, x_h2, n_h, k_ph_h2, geff);
-    heating += Thermo::HeatingH2diss(k_ph_h2, x_h2);
+    // cosmic rays and H2 photodissociation: no table columns
+    const terms::CRDissState cd{x_e, x_hi, x_h2,
+                                c.xi_cr, Thermo::CRHeatPerH2(n_h), k_ph_h2};
+    S heating =
+        terms::TermList<terms::CRHeating, terms::H2DissHeating>::Sum<S>(cd).heating;
+    heating += terms::TermList<terms::PEHeating>::Sum<S>(
+                   terms::PEState<S>{c.chi, c.s.zd, Ts, n_e}).heating;
+    heating += terms::TermList<terms::H2FormPumpHeating>::Sum<S>(
+                   terms::H2HeatState<S>{x_hi, x_h2, n_h, kgr_n, k_ph_h2}, tab, s_t, dw,
+                   gow17::C_H2GEFF).heating;
     // cooling: fine-structure lines from GOW17's columns
-    const gow17::GOW17ThermoCoefficients<S> k = gow17::LookupThermo<S>(tab, s_t, dw);
     // non-hydrogen cold-gas cooling, handed to CIE above temp_hot0 (HotBlend)
-    S other = Thermo::CoolingCIIFrom(sub.x_cii, n_hi, n_h2, n_e, k.cii, k.cii_boltz);
-    other += Thermo::CoolingCIFrom(sub.x_ci, n_hi, n_h2, n_e, k.ci, k.ci_boltz[0],
-                                   k.ci_boltz[1], k.ci_boltz[2]);
-    other += Thermo::CoolingOIFrom(sub.x_oi, n_hi, n_h2, n_e, k.oi, k.oi_boltz[0],
-                                   k.oi_boltz[1], k.oi_boltz[2]);
+    const terms::FineStructureState fs{sub.x_cii, sub.x_ci, sub.x_oi, n_hi,
+                                       n_h2,      n_e,      true};
+    S other =
+        terms::FineStructure::Sum<S>(fs, tab, s_t, dw, gow17::C_CII).cooling_other;
     if (sub.x_co > 0.0) {
       const S vth = dual::sqrt((2.*units::Units::k_boltzmann_cgs/
                                 units::Units::CO_mass_cgs)*Ts);
@@ -628,25 +633,33 @@ struct NCRNetwork {
       other += Thermo::CoolingCOR(sub.x_co, n_hi, n_h2, n_e, Ts, n_co_eff);
     }
     if (c.s.nebular && T < c.s.temp_hot1) {  // nebular lines
-      const S l = dual::log(Ts*1e-4);
-      const S f_red = 1.0/(1.0 + 0.12*dual::pow(x_e*n_h*1e-2, 0.38 - 0.12*l));
-      other += col(ncr::C_NEB)*f_red*(3.677602203699553e-21*c.s.zg*x_hii*x_e*n_h);
+      other += terms::TermList<terms::NebularLines>::Sum<S>(
+                   terms::NebularState<S>{Ts, n_h, x_e, x_hii, c.s.zg}, tab, s_t, dw,
+                   ncr::C_NEB)
+                   .cooling_other;
     }
-    other += Thermo::CoolingRec(c.s.zd, Ts, n_e, c.chi);
+    const terms::DustState<S> ds{Ts, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
+                                 c.s.alpha_gd};
+    other += terms::TermList<terms::GrainRecCooling>::Sum<S>(ds).cooling_other;
     if (c.s.dust_cooling) {
-      other += dust::GasToDust(n_h, Ts, c.s.temp_dust, c.s.zd, c.s.alpha_gd);
+      other += terms::TermList<terms::GasDust>::Sum<S>(ds).cooling_other;
     }
     S cooling = 0.0;
     if (T > 3.0e3) {
-      cooling += Thermo::CoolingLyaFrom(x_hi, n_e, col(gow17::C_LYA),
-                                        col(gow17::C_LYA + 1));
+      cooling += terms::TermList<terms::LymanAlpha>::Sum<S>(
+                     terms::LymanAlphaState{x_hi, n_e}, tab, s_t, dw, gow17::C_LYA)
+                     .cooling_h;
     }
     if (c.s.h2_rovib_cooling && T < c.s.temp_hot1) {  // Moseley et al. (2021)
-      cooling += h2_moseley::CoolingFrom<S>(
-          x_h2, n_hi, n_h2, col(gow17::C_MOS), col(gow17::C_MOS + 1),
-          col(gow17::C_MOS + 2), col(gow17::C_MOS + 3));
+      // hydrogen sum: NCR keeps H2 cooling out of the hot-gas blend; Moseley reads
+      // only x_H2, n_HI, n_H2
+      cooling += terms::TermList<terms::H2Moseley>::Sum<S>(
+                     terms::H2CoolState{x_h2, n_hi, n_h2, 0.0, 0.0, 0.0}, tab, s_t, dw,
+                     gow17::C_MOS)
+                     .cooling_other;
     }
-    cooling += (col(gow17::C_HII_FF) + col(gow17::C_HII_REC))*(n_h*x_e*x_hii);
+    cooling += terms::HIICooling::Sum<S>(terms::IonizedState{n_h, x_e, x_hii}, tab, s_t,
+                                         dw, gow17::C_HII_FF).cooling_h;
     // collisional H2 dissociation and H ionization: values from Prepare, derivative
     // of their temperature dependence from the table
     S k_h2_h = sub.k_h2_h*n_h, k_h2_h2 = sub.k_h2_h2*n_h, k_hi = sub.k_coll_hi*n_h;
@@ -663,8 +676,11 @@ struct NCRNetwork {
       }
       k_hi.d = n_h*col(ncr::C_K_COLL_HI).d;
     }
-    cooling += Thermo::CoolingH2diss(x_hi, x_h2, k_h2_h, k_h2_h2);
-    cooling += Thermo::CoolingHIion(x_hi, x_e, k_hi);
+    // hydrogen sum; NCR has no He I ionization cooling
+    const terms::CollisionalState<S> cs{x_hi, x_h2, x_e, 0.0, k_h2_h, k_h2_h2,
+                                        k_hi, S(0.0), 0.0};
+    cooling += terms::TermList<terms::H2CollDiss>::Sum<S>(cs).cooling_other;
+    cooling += terms::TermList<terms::HICollIon>::Sum<S>(cs).cooling_h;
     if (T > c.s.temp_hot0) {
       const S cie = n_h*(col(gow17::C_CIE + hot::LAMBDA_HE) +
                          c.s.zg*col(gow17::C_CIE + hot::LAMBDA_METAL));

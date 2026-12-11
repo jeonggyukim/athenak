@@ -13,9 +13,12 @@
 #include "athena.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/network/gow17/gow17_rates.hpp"
-#include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/hot_gas.hpp"
 #include "chemistry2/thermo/ionized.hpp"
+#include "chemistry2/thermo/terms/atomic_terms.hpp"
+#include "chemistry2/thermo/terms/heating_terms.hpp"
+#include "chemistry2/thermo/terms/ionized_terms.hpp"
+#include "chemistry2/thermo/terms/molecular_terms.hpp"
 #include "chemistry2/thermo/thermo.hpp"
 #include "chemistry2/util/row_table.hpp"
 
@@ -44,9 +47,17 @@ enum : int {
                                          // zero without a CIE table
   C_HII_FF = C_CIE + hot::NCOL,          // free-free factor g_ff sqrt(T4) 1.422e-25
   C_HII_REC,                             // recombination energy times alpha_B
+  // C_HII_FF, C_HII_REC are read together as terms::HIICooling
                                          // [erg cm^3 s^-1]
   N_COLS
 };
+static_assert(C_HII_REC == C_HII_FF + terms::HIICooling::Offset<1>());
+static_assert(C_CI == C_CII + terms::FineStructure::Offset<1>());
+static_assert(C_OI == C_CII + terms::FineStructure::Offset<2>());
+static_assert(C_H2GEFF == C_CII + terms::FineStructure::NCOL);
+static_assert(C_H2COOL == C_H2GEFF + terms::H2FormPumpHeating::NCOL);
+static_assert(C_MOS == C_H2COOL + terms::H2GloverAbel::NCOL);
+static_assert(C_LYA == C_MOS + terms::H2Moseley::NCOL);
 
 // Every column holds the value and is interpolated linearly. At 64 rows per octave the
 // worst case is an Arrhenius or Boltzmann factor exp(-x) at the bottom of an octave,
@@ -75,45 +86,12 @@ inline void FillRow(const Real T, const bool kgr_h2_const, Real *row) {
     v[C_GR_TFAC + s] = tr.gr_tfac[s];
     v[C_GR_TEXP + s] = tr.gr_texp[s];
   }
-  const Thermo::CIIRateCoefficients cii(T);
-  v[C_CII] = cii.k10e;
-  v[C_CII + 1] = cii.k10HI;
-  v[C_CII + 2] = cii.k10H2;
-  v[C_CII_BOLTZ] = Kokkos::exp(-Thermo::E10CII()/(k_boltzmann_cgs*T));
-  // C I cooling is cut off above 1e6 K, and its electron fits overflow above ~1e7 K
-  const Thermo::CIRateCoefficients ci(Kokkos::fmin(T, 1.0e6));
-  const Real ci_k[9] = {ci.k10HI, ci.k20HI, ci.k21HI, ci.k10H2, ci.k20H2, ci.k21H2,
-                        ci.k10e, ci.k20e, ci.k21e};
-  const Thermo::OIRateCoefficients oi(T);
-  const Real oi_k[9] = {oi.k10HI, oi.k20HI, oi.k21HI, oi.k10H2, oi.k20H2, oi.k21H2,
-                        oi.k10e, oi.k20e, oi.k21e};
-  for (int i = 0; i < 9; ++i) {
-    v[C_CI + i] = ci_k[i];
-    v[C_OI + i] = oi_k[i];
-  }
-  const Real kbT = k_boltzmann_cgs*T;
-  v[C_CI_BOLTZ] = Kokkos::exp(-Thermo::E10CI()/kbT);
-  v[C_CI_BOLTZ + 1] = Kokkos::exp(-Thermo::E20CI()/kbT);
-  v[C_CI_BOLTZ + 2] = Kokkos::exp(-Thermo::E21CI()/kbT);
-  v[C_OI_BOLTZ] = Kokkos::exp(-Thermo::E10OI()/kbT);
-  v[C_OI_BOLTZ + 1] = Kokkos::exp(-Thermo::E20OI()/kbT);
-  v[C_OI_BOLTZ + 2] = Kokkos::exp(-Thermo::E21OI()/kbT);
-  const Thermo::H2GeffRateCoefficients geff(T);
-  v[C_H2GEFF] = geff.geff_H;
-  v[C_H2GEFF + 1] = geff.geff_H2;
-  const Thermo::H2CoolingCoefficients h2c(T);
-  const Real h2[6] = {h2c.LHI, h2c.LH2, h2c.LHe, h2c.LHplus, h2c.Le, h2c.LTE};
-  for (int i = 0; i < 6; ++i) v[C_H2COOL + i] = h2[i];
-  Real mos[4];
-  h2_moseley::TFactors(T, mos);
-  for (int i = 0; i < 4; ++i) v[C_MOS + i] = mos[i];
-  const Real T4 = T/1.0e4;
-  const Real fac = 5.31e-8*Kokkos::pow(T4, 0.15)/(1. + Kokkos::pow(T4/5., 0.65));
-  v[C_LYA] = fac;
-  v[C_LYA + 1] = fac*Kokkos::exp(-11.84/T4);
+  terms::FineStructure::Columns(T, 0, &v[C_CII]);
+  terms::TermList<terms::H2FormPumpHeating>::Columns(T, 0, &v[C_H2GEFF]);
+  terms::TermList<terms::H2GloverAbel, terms::H2Moseley>::Columns(T, 0, &v[C_H2COOL]);
+  terms::TermList<terms::LymanAlpha>::Columns(T, 0, &v[C_LYA]);
   for (int k = 0; k < hot::NCOL; ++k) v[C_CIE + k] = 0.0;  // FillCIE
-  v[C_HII_FF] = ionized::HIIFreeFreeFactor(T);
-  v[C_HII_REC] = ionized::HIIRecombinationEnergy(T)*tr.k2[I2_HP_E];
+  terms::HIICooling::Columns(T, terms::HIIColumnContext{tr.k2[I2_HP_E]}, &v[C_HII_FF]);
   for (int c = 0; c < N_COLS; ++c) row[c] = v[c];
 }
 
@@ -180,44 +158,6 @@ KOKKOS_INLINE_FUNCTION S RowCoef(const RowTable &t, const Slot &s, const Real dw
   } else {
     return v0 + s.w*dv;
   }
-}
-
-//! The temperature-only coefficients of the cooling terms, at T_cap
-template <class S>
-struct GOW17ThermoCoefficients {
-  Thermo::CIIRateCoefficientsT<S> cii;
-  S cii_boltz;
-  Thermo::CIRateCoefficientsT<S> ci;
-  S ci_boltz[3];
-  Thermo::OIRateCoefficientsT<S> oi;
-  S oi_boltz[3];
-};
-
-// the fine-structure cooling coefficients at T from the table rows s (with d/dT when S
-// is dual)
-template <class S>
-KOKKOS_INLINE_FUNCTION GOW17ThermoCoefficients<S> LookupThermo(const RowTable &t,
-                                                               const Slot &s,
-                                                               const Real dw_dT) {
-  auto at = [&](const int c) { return RowCoef<S>(t, s, dw_dT, c); };
-  GOW17ThermoCoefficients<S> c;
-  c.cii.k10e = at(C_CII);
-  c.cii.k10HI = at(C_CII + 1);
-  c.cii.k10H2 = at(C_CII + 2);
-  c.cii_boltz = at(C_CII_BOLTZ);
-  S *ci[9] = {&c.ci.k10HI, &c.ci.k20HI, &c.ci.k21HI, &c.ci.k10H2, &c.ci.k20H2,
-              &c.ci.k21H2, &c.ci.k10e, &c.ci.k20e, &c.ci.k21e};
-  S *oi[9] = {&c.oi.k10HI, &c.oi.k20HI, &c.oi.k21HI, &c.oi.k10H2, &c.oi.k20H2,
-              &c.oi.k21H2, &c.oi.k10e, &c.oi.k20e, &c.oi.k21e};
-  for (int i = 0; i < 9; ++i) {
-    *ci[i] = at(C_CI + i);
-    *oi[i] = at(C_OI + i);
-  }
-  for (int i = 0; i < 3; ++i) {
-    c.ci_boltz[i] = at(C_CI_BOLTZ + i);
-    c.oi_boltz[i] = at(C_OI_BOLTZ + i);
-  }
-  return c;
 }
 
 }  // namespace gow17

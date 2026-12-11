@@ -12,6 +12,12 @@ foreach(src ${UNIT_BENCHES})
   get_filename_component(name ${src} NAME_WE)
   set(target ${module}_${name})
   add_executable(${target} ${src})
+  # benches that read an input file need the parameter reader
+  if (name STREQUAL "bench_gow17_timescales")
+    target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/parameter_input.cpp
+                   ${PROJECT_SOURCE_DIR}/src/globals.cpp
+                   ${PROJECT_SOURCE_DIR}/src/outputs/io_wrapper.cpp)
+  endif()
   target_include_directories(${target} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/src
