@@ -3,9 +3,9 @@
 // Copyright(C) 2020 James M. Stone <jmstone@ias.edu> and the Athena code team
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
-//! \file test_ion_ladder.cpp
-//! \brief LadderStep (after Tigris tst/unit/photchem/test_ion_ladder.cpp), 2-10 stages,
-//!        rates 1e-20-1e-8 s^-1, steps 1e6 s to 1 Gyr: against dense Gaussian
+//! \file test_ion_stages.cpp
+//! \brief StageChainSolve (after Tigris tst/unit/photchem/test_ion_ladder.cpp), 2-10
+//!        stages, rates 1e-20-1e-8 s^-1, steps 1e6 s to 1 Gyr: against dense Gaussian
 //!        elimination (1e-8 relative); a stage balance x_{q+1}/x_q = up[q]/dn[q+1] kept
 //!        by one step (1e-8: round-off of 1 + h rate, h rate up to 3e8); with molecular
 //!        source and loss terms, the element conserved (1e-9) and no stage negative.
@@ -19,7 +19,7 @@
 
 #include "athena.hpp"
 #include "check.hpp"
-#include "chemistry2/ions/ion_ladder.hpp"
+#include "chemistry2/ions/stage_chain.hpp"
 
 namespace {
 constexpr int NMAX = 10;
@@ -68,7 +68,7 @@ void CheckN(unit::Report *report) {
     }
     constexpr Real H_SET[4] = {1e6, 3.15e10, 3.15e13, 3.15e16};
     const Real h = H_SET[trial % 4];
-    chemistry2::ions::LadderStep<N>(xn, up, dn, src, loss, h, total, x);
+    chemistry2::ions::StageChainSolve<N>(xn, up, dn, src, loss, h, total, x);
     double a[NMAX][NMAX] = {}, b[NMAX], xd[NMAX];
     for (int q = 0; q < N; ++q) {
       a[q][q] = 1.0 + h*(up[q] + dn[q]);
@@ -90,7 +90,7 @@ void CheckN(unit::Report *report) {
       sb += xb[q + 1];
     }
     for (int q = 0; q < N; ++q) xb[q] /= sb;
-    chemistry2::ions::LadderStep<N>(xb, up, dn, src, loss, h, 1.0, xi);
+    chemistry2::ions::StageChainSolve<N>(xb, up, dn, src, loss, h, 1.0, xi);
     for (int q = 0; q < N - 1; ++q) {
       if (xb[q] > 1e-200 && xb[q + 1] > 1e-200) {
         const double r = (xi[q + 1]/xi[q])/(up[q]/dn[q + 1]);
@@ -103,7 +103,7 @@ void CheckN(unit::Report *report) {
       src[q] = LogU(1e-6, 1e-2)*total/h;
       loss[q] = LogU(1e-3, 1.0)/h;
     }
-    chemistry2::ions::LadderStep<N>(xn, up, dn, src, loss, h, total, x);
+    chemistry2::ions::StageChainSolve<N>(xn, up, dn, src, loss, h, total, x);
     double sum = 0.0, budget = total;
     for (int q = 0; q < N; ++q) {
       sum += x[q];

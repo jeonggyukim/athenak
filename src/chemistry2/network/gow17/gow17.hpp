@@ -23,7 +23,7 @@
 #include "athena.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
-#include "chemistry2/ions/ion_ladder.hpp"
+#include "chemistry2/ions/stage_chain.hpp"
 #include "chemistry2/ions/rates/coll_ion_rate.hpp"
 #include "chemistry2/ions/rates/ion_threshold.hpp"
 #include "chemistry2/network/gow17/gow17_rates.hpp"
@@ -222,7 +222,7 @@ struct GOW17Network {
 
   //! Ghosts from element conservation (total minus stored species) and charge
   //! conservation (electrons), summed over the species of Full: GOW17's own, or GOW17's
-  //! followed by ion ladders
+  //! followed by tracked ion stages
   template <class Full = GOW17Network>
   KOKKOS_INLINE_FUNCTION static Ghosts MakeGhosts(const Real *y, const Settings &s) {
     Ghosts g;
@@ -242,13 +242,13 @@ struct GOW17Network {
     return e*c.u_energy*c.inv_n_h/Thermo::CvCold(y[IH2], c.s.x_he, x_e, c.gamma);
   }
 
-  //! Rate-table temperature grid, on which ion-ladder tables are built
+  //! Rate-table temperature grid, on which ion-stage tables are built
   static RowGrid Grid(const Settings &s) {
-    static_assert(TABLE, "ion ladders need the rate table");
+    static_assert(TABLE, "tracked ion stages need the rate table");
     return s.table.grid;
   }
   KOKKOS_INLINE_FUNCTION static RowGrid Grid(const Cell &c) {
-    static_assert(TABLE, "ion ladders need the rate table");
+    static_assert(TABLE, "tracked ion stages need the rate table");
     return c.s.table.grid;
   }
 
@@ -265,18 +265,18 @@ struct GOW17Network {
     return w.v;
   }
 
-  //! Ion-ladder hooks. GOW17 stores O+, which an oxygen ladder takes over; the ghost
+  //! Ion-stage hooks. GOW17 stores O+, which tracked oxygen stages take over; the ghost
   //! neutral O and the electrons follow from the full species list in MakeGhosts<Full>
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real ElementAbundance(const Cell &c) {
-    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+    static_assert(Z == 8, "GOW17 tracks ion stages of oxygen only");
     return c.s.x_o;
   }
 
   //! Oxygen in atoms and ions per H: the abundance less OH_x, CO and HCO+
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real AtomicPool(const Real *y, const Cell &c) {
-    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+    static_assert(Z == 8, "GOW17 tracks ion stages of oxygen only");
     return Kokkos::fmax(c.s.x_o - y[IOHX] - y[ICO] - y[IHCO_PLUS], 0.0);
   }
 
@@ -285,16 +285,16 @@ struct GOW17Network {
 
   template <int Z>
   static void RemoveCoolingOf(Settings &) {
-    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+    static_assert(Z == 8, "GOW17 tracks ion stages of oxygen only");
   }
 
-  //! GOW17's own O+ reactions for the oxygen ladder: charge transfer with H+ and H, O+ +
+  //! GOW17's own O+ reactions for tracked oxygen: charge transfer with H+ and H, O+ +
   //! H2 -> O, He+ + OH -> O+, O+ + H2 -> OH
   template <int Z>
   KOKKOS_INLINE_FUNCTION static ions::StageOneTerms AdoptedIonTerms(const Real *y,
                                                                      const Cell &cl,
                                                                      const Substep &sub) {
-    static_assert(Z == 8, "GOW17 takes an ion ladder for oxygen only");
+    static_assert(Z == 8, "GOW17 tracks ion stages of oxygen only");
     using namespace gow17;  // NOLINT(build/namespaces)
     const Real *k = sub.r.k2;
     const Real u = cl.u_time;
@@ -320,8 +320,9 @@ struct GOW17Network {
     return Kokkos::fmax(T_raw, c.s.t_min_rates);
   }
 
-  //! Collision partners of an ion ladder from the current y, with Full's species (GOW17
-  //! followed by the ladders): n_H, n_e (with the substep's CIE electrons), x_H+, x_H I
+  //! Collision partners of tracked ions from the current y, with Full's species (GOW17
+  //! followed by the tracked stages): n_H, n_e (with the substep's CIE electrons), x_H+,
+  //! x_H I
   template <class Full = GOW17Network>
   KOKKOS_INLINE_FUNCTION static ions::ChainCell MakeChainCell(const Real *y,
                                                               const Cell &c,

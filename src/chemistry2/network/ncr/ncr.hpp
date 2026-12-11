@@ -27,7 +27,7 @@
 #include "athena.hpp"
 #include "parameter_input.hpp"
 #include "chemistry2/inputs/cell_inputs.hpp"
-#include "chemistry2/ions/ion_ladder.hpp"
+#include "chemistry2/ions/stage_chain.hpp"
 #include "chemistry2/network/ncr/ncr_rates.hpp"
 #include "chemistry2/network/ncr/ncr_table.hpp"
 #include "chemistry2/network/network_config.hpp"
@@ -81,7 +81,7 @@ struct NCRNetwork {
     Real temp_dust, alpha_gd;
     RowTable table;              // NCR rate table (TABLE only)
     bool case_a = false;         // H+ recombination: case A instead of B (as Cloudy CIE)
-    bool nebular = true;         // nebular line fit; off when ion ladders cool by line
+    bool nebular = true;         // nebular line fit; off when tracked O ions cool by line
     terms::H2Cooling h2_cooling = terms::H2Cooling::MOSELEY;  // H2 rovibrational model
     Real temp_hot0 = ncr::TEMP_HOT0;  // hot-gas window [temp_hot0, temp_hot1] [K]
     hot::CIETable cie;           // CIE helium and metal terms (analytic path only; the
@@ -108,14 +108,13 @@ struct NCRNetwork {
       throw std::runtime_error("NCR_coll_ion_HI must be janev or voronov, not " + ci);
     }
     s.coll_ion_hi_voronov = (ci == "voronov");
-    // the data files are read only for the selected version of NCR (NCR with ion
-    // ladders, "NCR,O3", builds on the tabulated version)
+    // the data files are read only for the selected version of NCR (NCR with tracked
+    // ion stages, "NCR,O3", builds on the tabulated version)
     const bool selected = pin->GetOrAddString(b, "network", "").rfind("NCR", 0) == 0 &&
                           pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
     hot::CIESource src;
     if (selected) {
-      src = hot::ReadCIESource(pin->GetOrAddString(
-          b, "cie_table", DataPath("inputs/chemistry2/cie/tigress_coolftn_ncr.txt")));
+      src = ReadCIE(pin, b);
       if (s.coll_ion_hi_voronov) {
         Rates::CollIonRate rates;
         rates.Load(pin->GetOrAddString(b, "ion_data_dir",
@@ -124,15 +123,34 @@ struct NCRNetwork {
         s.ci_h = rates.Get(1, 1);
       }
     }
-    // table path: everything that depends on T alone goes into rows of the rate table;
-    // analytic path: only the CIE table is kept
-    if constexpr (TABLE) {
-      s.table = ncr::BuildNCRTable(gow17::ROWS_PER_OCTAVE, selected ? &src : nullptr,
-                                   s.coll_ion_hi_voronov ? &s.ci_h : nullptr);
-    } else {
-      if (selected) s.cie = hot::MakeCIETable(src);
-    }
+    SetCIE(&s, selected ? &src : nullptr);
     return s;
+  }
+
+  //! The TIGRESS CIE table named by <chemistry2>/cie_table
+  static hot::CIESource ReadCIE(ParameterInput *pin, const std::string &b) {
+    return hot::ReadCIESource(pin->GetOrAddString(
+        b, "cie_table", DataPath("inputs/chemistry2/cie/tigress_coolftn_ncr.txt")));
+  }
+
+  //! Build the T-dependent data from the CIE table src (none: CIE terms zero). Table
+  //! path: everything that depends on T alone goes into rows of the rate table;
+  //! analytic path: only the CIE table is kept
+  static void SetCIE(Settings *s, const hot::CIESource *src) {
+    if constexpr (TABLE) {
+      s->table = ncr::BuildNCRTable(gow17::ROWS_PER_OCTAVE, src,
+                                    s->coll_ion_hi_voronov ? &s->ci_h : nullptr);
+    } else {
+      if (src != nullptr) s->cie = hot::MakeCIETable(*src);
+    }
+  }
+
+  //! Abundance per H at Z_g = 1 of element Z in the CIE metal columns that tracked
+  //! stages of Z remove (the columns are scaled by Z_g at run time)
+  template <int Z>
+  static Real CIEAbundance(const Settings &) {
+    static_assert(STAGED_ELEMENT<Z>, "NCR tracks no ion stages of this element");
+    return XCold(ElementOfZ(Z));
   }
 
   // the plain values of Settings, in member order
@@ -324,7 +342,7 @@ struct NCRNetwork {
     sub.x_oi = Kokkos::fmax(ncr::X_O_STD*c.s.zg - x_oii - sub.x_co, ncr::TINY);
   }
 
-  // Hooks for an ion ladder of element Z attached to NCR (oxygen only)
+  // Hooks for tracked ion stages of element Z attached to NCR
 
   //! Hot-gas weight w(T) and dw/dT [K^-1]; exactly 0 below temp_hot0
   KOKKOS_INLINE_FUNCTION static Real HotWeight(const Real T, const Cell &c, Real *dw_dT) {
@@ -334,30 +352,45 @@ struct NCRNetwork {
     return w.v;
   }
 
+  //! Element Z may have tracked ion stages on NCR: not H or He (core species) and not C
+  //! (NCR's C+ closure would need the adoption path)
+  template <int Z>
+  static constexpr bool STAGED_ELEMENT =
+      Z != 1 && Z != 2 && Z != 6 && ElementOfZ(Z) != NELEM;
+
   //! Gas-phase abundance of element Z per H
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real ElementAbundance(const Cell &c) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    return ncr::X_O_STD*c.s.zg;
+    static_assert(STAGED_ELEMENT<Z>, "NCR tracks no ion stages of this element");
+    return XCold(ElementOfZ(Z))*c.s.zg;
   }
 
-  //! Neutral atoms of Z from the part not in the ladder's ions (CO removed, floored)
+  //! Neutral atoms of Z from the part not in the tracked ions: O feeds NCR's CO
+  //! (CO removed, floored); NCR's chemistry reads no other neutral metal
   template <int Z>
   KOKKOS_INLINE_FUNCTION static void SetNeutralAtom(Substep &sub,
                                                     const Real x_not_ionized) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    sub.x_oi = Kokkos::fmax(x_not_ionized - sub.x_co, ncr::TINY);
+    static_assert(STAGED_ELEMENT<Z>, "NCR tracks no ion stages of this element");
+    if constexpr (Z == 8) sub.x_oi = Kokkos::fmax(x_not_ionized - sub.x_co, ncr::TINY);
   }
 
-  //! Electrons NCR assigns to element Z (O+ following H+), which the ladder replaces
+  //! Electrons NCR assigns to element Z, which the tracked ions replace: O+ following
+  //! H+ for O, held with the cold weight 1 - w as in FreeElectrons; none for the other
+  //! elements (the CIE share of every tracked element is removed from xe_metal)
   template <int Z>
-  KOKKOS_INLINE_FUNCTION static Real CoreElectronsOf(const Real *y, const Substep &,
+  KOKKOS_INLINE_FUNCTION static Real CoreElectronsOf(const Real *y, const Substep &sub,
                                                      const Cell &c) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    return y[IH_PLUS]*ElementAbundance<Z>(c);
+    static_assert(STAGED_ELEMENT<Z>, "NCR tracks no ion stages of this element");
+    if constexpr (Z == 8) {
+      Real dw;
+      const Real cold = 1.0 - HotWeight(sub.T, c, &dw);
+      return cold*y[IH_PLUS]*ElementAbundance<Z>(c);
+    } else {
+      return 0.0;
+    }
   }
 
-  //! Rate-table temperature grid, on which the ladder's ion tables are built
+  //! Rate-table temperature grid, on which the ion-stage tables are built
   static RowGrid Grid(const Settings &s) { return s.table.grid; }
   KOKKOS_INLINE_FUNCTION static RowGrid Grid(const Cell &c) {
     return c.s.table.grid;
@@ -378,7 +411,7 @@ struct NCRNetwork {
     return Kokkos::fmax(e*(*dT_de), 1.0);
   }
 
-  //! Collision partners of the ladder from the current y: n_H, n_e, x_H+, x_H I (NCR
+  //! Collision partners of tracked ions from the current y: n_H, n_e, x_H+, x_H I (NCR
   //! stores the electrons, so the full species list and the substep are not needed)
   template <class Full = void>
   KOKKOS_INLINE_FUNCTION static ions::ChainCell MakeChainCell(const Real *y,
@@ -388,7 +421,7 @@ struct NCRNetwork {
     return ions::ChainCell{c.n_h, y[IE]*c.n_h, y[IH_PLUS], x_hi, c.u_time};
   }
 
-  //! Element Z in atoms and ions per H, the ladder's total (NCR stores no molecule of Z
+  //! Element Z in atoms and ions per H, the stages' total (NCR stores no molecule of Z
   //! as a species, so the whole abundance)
   template <int Z>
   KOKKOS_INLINE_FUNCTION static Real AtomicPool(const Real *, const Cell &c) {
@@ -398,8 +431,10 @@ struct NCRNetwork {
   //! Drop NCR's own cooling of element Z (the nebular fit holds the O II, O III lines)
   template <int Z>
   static void RemoveCoolingOf(Settings &s) {
-    static_assert(Z == 8, "NCR takes an ion ladder for oxygen only");
-    s.nebular = false;
+    static_assert(STAGED_ELEMENT<Z>, "NCR tracks no ion stages of this element");
+    // the nebular fit is the total metal-line cooling of photoionized gas, mostly O
+    // lines; it stays on for the other elements, whose share it then counts twice
+    if constexpr (Z == 8) s.nebular = false;
   }
 
   //! Everything a substep needs at the current state: T, H I, the T-only coefficients,

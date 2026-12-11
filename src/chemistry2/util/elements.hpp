@@ -44,6 +44,14 @@ static_assert(ELEMENT_DATA[ELEM_NE].z == 10 && ELEMENT_DATA[ELEM_FE].z == 26,
 //! Gas-phase n_X/n_H in cold and warm gas at Z_g = 1; for constant expressions only
 constexpr double XCold(const Element e) { return ELEMENT_DATA[e].x_cold; }
 
+//! The Element of atomic number z (NELEM if not in ELEMENT_DATA)
+constexpr Element ElementOfZ(const int z) {
+  for (int e = 0; e < NELEM; ++e) {
+    if (ELEMENT_DATA[e].z == z) return static_cast<Element>(e);
+  }
+  return NELEM;
+}
+
 }  // namespace chemistry2
 
 #endif  // CHEMISTRY2_UTIL_ELEMENTS_HPP_

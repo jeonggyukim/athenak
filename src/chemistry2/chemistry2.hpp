@@ -49,7 +49,7 @@ struct NetworkSettings {
   GOW17Analytic::Settings gow17_analytic;
   NCRTabulated::Settings ncr_tabulated;
   NCRAnalytic::Settings ncr_analytic;
-  IonNetwork<NCRTabulated, ions::Ladder<8, 3>>::Settings ncr_o3;
+  IonNetwork<NCRTabulated, ions::IonStages<8, 3>>::Settings ncr_o3;
 };
 
 class Chemistry2 {
