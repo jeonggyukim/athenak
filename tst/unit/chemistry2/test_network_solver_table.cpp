@@ -39,22 +39,24 @@ int main(int argc, char *argv[]) {
                 "Find NCR, tabulated + semi_implicit");
   report.Expect(find("NCR", false, "semi_implicit") == 5,
                 "Find NCR, fits + semi_implicit");
-  report.Expect(find("NCR_oxygen", true, "semi_implicit") == 6,
-                "Find NCR_oxygen + semi_implicit");
+  report.Expect(find("NCR,O3", true, "semi_implicit") == 6,
+                "Find NCR,O3 + semi_implicit");
+  report.Expect(find("NCR, O3", true, "semi_implicit") == -1,
+                "no space after the comma");
   report.Expect(find("NL99", true, "semi_implicit") == -1, "unknown network gives -1");
   report.Expect(find("h2", true, "semi_implicit") == -1, "names are case-sensitive");
-  report.Expect(chemistry2::List() == "H2 + semi_implicit, "
-                                      "GOW17 + semi_implicit, "
-                                      "GOW17 (tabulated = false) + semi_implicit, "
-                                      "GOW17 + kokkos_BDF, "
-                                      "NCR + semi_implicit, "
-                                      "NCR (tabulated = false) + semi_implicit, "
-                                      "NCR_oxygen + semi_implicit",
+  report.Expect(chemistry2::List() == "H2 + semi_implicit; "
+                                      "GOW17 + semi_implicit; "
+                                      "GOW17 (tabulated = false) + semi_implicit; "
+                                      "GOW17 + kokkos_BDF; "
+                                      "NCR + semi_implicit; "
+                                      "NCR (tabulated = false) + semi_implicit; "
+                                      "NCR,O3 + semi_implicit",
                 "List: " + chemistry2::List());
   report.Expect(chemistry2::SpeciesCount("GOW17") == 12 &&
                 chemistry2::SpeciesCount("H2") == 2 &&
                 chemistry2::SpeciesCount("NCR") == 3 &&
-                chemistry2::SpeciesCount("NCR_oxygen") == 5 &&
+                chemistry2::SpeciesCount("NCR,O3") == 5 &&
                 chemistry2::SpeciesCount("NL99") == -1, "SpeciesCount");
 
   bool called_h2 = false;

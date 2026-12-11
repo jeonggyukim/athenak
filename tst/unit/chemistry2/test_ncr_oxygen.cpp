@@ -18,7 +18,8 @@
 
 #include "athena.hpp"
 #include "check.hpp"
-#include "chemistry2/network/ncr/ncr_oxygen.hpp"
+#include "chemistry2/network/ion_network.hpp"
+#include "chemistry2/network/ncr/ncr.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
 #include "abundances.hpp"
 
@@ -26,7 +27,8 @@ namespace {
 
 using test_abund::X_C;
 using test_abund::X_HE;
-using Net = chemistry2::NCROxygen<2>;
+using Net =
+    chemistry2::IonNetwork<chemistry2::NCRTabulated, chemistry2::ions::Ladder<8, 3>>;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 }  // namespace
 
@@ -39,7 +41,7 @@ int main(int argc, char *argv[]) {
                     false, 10.0, 0.0}, chemistry2::RowTable(),
                    chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
-  st.base.nebular = false;  // as NCROxygen::ReadSettings
+  chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);  // as Net::ReadSettings
   st.ions = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
                                             st.base.table.grid, 8, 2);
   st.cool = chemistry2::ions::BuildIonCoolingTable(st.base.table.grid,
@@ -59,7 +61,7 @@ int main(int argc, char *argv[]) {
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
   const int nsub = chemistry2::SemiImplicit<Net>::Solve(si, c, 0.0, 1.0, y, e);
   const Real T = Net::Temperature(y, e, c);
-  const Real x_o = c.x_o, x_oi = x_o - y[3] - y[4];
+  const Real x_o = c.x_el, x_oi = x_o - y[3] - y[4];
   const Real x_hi = 1.0 - 2.0*y[Net::IH2] - y[Net::IH_PLUS];
   std::printf("  %d substeps, T %.4g K, x_H+ %.3g, x_e %.3g, O I %.3g O+ %.3g O++ %.3g\n",
               nsub, T, y[Net::IH_PLUS], y[Net::IE], x_oi, y[3], y[4]);

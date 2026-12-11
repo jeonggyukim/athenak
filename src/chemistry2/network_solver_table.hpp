@@ -21,7 +21,7 @@
 #include "chemistry2/network/gow17/gow17.hpp"
 #include "chemistry2/network/h2.hpp"
 #include "chemistry2/network/ncr/ncr.hpp"
-#include "chemistry2/network/ncr/ncr_oxygen.hpp"
+#include "chemistry2/network/ion_network.hpp"
 #include "chemistry2/solvers/kokkos_bdf.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
 
@@ -41,7 +41,7 @@ using NetworkSolverTable =
                NetworkSolver<GOW17Tabulated, KokkosBDF>,
                NetworkSolver<NCRTabulated, SemiImplicit>,
                NetworkSolver<NCRAnalytic, SemiImplicit>,
-               NetworkSolver<NCROxygen<2>, SemiImplicit>>;
+               NetworkSolver<IonNetwork<NCRTabulated, ions::Ladder<8, 3>>, SemiImplicit>>;
 
 constexpr int NUM_NETWORK_SOLVERS =
     static_cast<int>(std::tuple_size_v<NetworkSolverTable>);
@@ -63,7 +63,7 @@ int FindNetworkSolver(std::string_view net, bool tabulated, std::string_view sol
 template <std::size_t... I>
 std::string List(std::index_sequence<I...>) {
   std::string s;
-  ((s += (I == 0 ? "" : ", ") + std::string(Entry<I>::Network::NAME) +
+  ((s += (I == 0 ? "" : "; ") + std::string(Entry<I>::Network::NAME) +
          (Entry<I>::Network::TABULATED ? "" : " (tabulated = false)") + " + " +
          std::string(Entry<I>::Solver::NAME)), ...);
   return s;
@@ -96,7 +96,7 @@ inline int SpeciesCount(std::string_view net) {
   return table_detail::SpeciesCount(net, std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
 }
 
-//! The listed entries, "network + solver, ..."
+//! The listed entries, "network + solver; ..."
 inline std::string List() {
   return table_detail::List(std::make_index_sequence<NUM_NETWORK_SOLVERS>{});
 }
