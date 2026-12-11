@@ -7,14 +7,16 @@
 //! \brief Instantiation of the chemistry2 cell loop for GOW17 with the semi-implicit
 //!        solver.
 
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-template void Chemistry2::Update<Pair<GOW17, SemiImplicit>>(Real t, Real dt);
-template void Chemistry2::Update<Pair<GOW17Analytic, SemiImplicit>>(Real t, Real dt);
-template EquilibriumStats Chemistry2::EquilibrateCells<Pair<GOW17, SemiImplicit>>(
+using GOW17Semi = NetworkSolver<GOW17Tabulated, SemiImplicit>;
+using GOW17AnalyticSemi = NetworkSolver<GOW17Analytic, SemiImplicit>;
+template void Chemistry2::Update<GOW17Semi>(Real t, Real dt);
+template void Chemistry2::Update<GOW17AnalyticSemi>(Real t, Real dt);
+template EquilibriumStats Chemistry2::EquilibrateCells<GOW17Semi>(
     const EquilibriumSettings &q);
-template EquilibriumStats Chemistry2::EquilibrateCells<Pair<GOW17Analytic, SemiImplicit>>(
+template EquilibriumStats Chemistry2::EquilibrateCells<GOW17AnalyticSemi>(
     const EquilibriumSettings &q);
 }  // namespace chemistry2

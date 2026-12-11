@@ -49,11 +49,13 @@
 
 namespace chemistry2 {
 
-//! TABLE: temperature-only coefficients from the NCR rate table (the default, "NCR"), or
-//! from the fits ("NCR_analytic", for comparisons with Tigris)
+//! TABLE: temperature-only coefficients from the NCR rate table (<chemistry2>/tabulated
+//! = true, the default), or from the fits (tabulated = false, for comparisons with
+//! Tigris)
 template <bool TABLE>
 struct NCRNetwork {
-  static constexpr std::string_view NAME = TABLE ? "NCR" : "NCR_analytic";
+  static constexpr std::string_view NAME = "NCR";  // <chemistry2>/network
+  static constexpr bool TABULATED = TABLE;
   static constexpr std::array<SpeciesRow, 3> rows = {
       Species("H2").H(2), Species("H+").Charge(1).H(1), Species("e")};
   static constexpr bool STORES_ELECTRONS = true;
@@ -105,8 +107,10 @@ struct NCRNetwork {
       throw std::runtime_error("NCR_coll_ion_HI must be janev or voronov, not " + ci);
     }
     s.coll_ion_hi_voronov = (ci == "voronov");
-    // the data files are read only when an NCR chemical network is the one selected
-    const bool selected = pin->GetOrAddString(b, "network", "").rfind("NCR", 0) == 0;
+    // the data files are read only for the selected version of NCR (NCR_oxygen builds
+    // on the tabulated version)
+    const bool selected = pin->GetOrAddString(b, "network", "").rfind("NCR", 0) == 0 &&
+                          pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
     hot::CIESource src;
     if (selected) {
       src = hot::ReadCIESource(pin->GetOrAddString(
@@ -479,6 +483,7 @@ struct NCRNetwork {
       return HeatCool{hc.heating, hc.cooling};
     }
     const Real n_h = c.n_h, x_e = y[IE], x_h2 = y[IH2], x_hi = sub.x_hi;
+    const Real x_hii = y[IH_PLUS];
     const Real n_hi = n_h*x_hi, n_h2 = n_h*x_h2, n_e = n_h*x_e;
     const Real k_ph_h2 = c.xi_diss_h2;
     // heating: cosmic rays, photoelectric, H2 formation on grains, UV pumping and
@@ -505,24 +510,36 @@ struct NCRNetwork {
                    .cooling_other;
     }
     if (c.s.nebular && T < c.s.temp_hot1) {
-      other += ionized::CoolingNebular(x_e, y[IH_PLUS], n_h, T, c.s.zg);
+      other += terms::TermList<terms::NebularLines>::SumAnalytic(
+                   terms::NebularState<Real>{T, n_h, x_e, x_hii, c.s.zg}, T, 0)
+                   .cooling_other;
     }
-    other += Thermo::CoolingRec(c.s.zd, T, n_e, c.chi);
+    const terms::DustState<Real> ds{T, n_h, n_e, c.chi, c.s.zd, c.s.temp_dust,
+                                    c.s.alpha_gd};
+    other += terms::TermList<terms::GrainRecCooling>::Sum<Real>(ds).cooling_other;
     if (c.s.dust_cooling) {
-      other += dust::GasToDust(n_h, T, c.s.temp_dust, c.s.zd, c.s.alpha_gd);
+      other += terms::TermList<terms::GasDust>::Sum<Real>(ds).cooling_other;
     }
     // hydrogen cooling: Ly-alpha, H2 rovibrational lines, H II recombination and
     // free-free, H2 collisional dissociation, H I collisional ionization
     Real cooling = 0.0;
-    if (T > 3.0e3) cooling += Thermo::CoolingLya(x_hi, n_e, T);
+    if (T > 3.0e3) {
+      cooling += terms::TermList<terms::LymanAlpha>::SumAnalytic(
+                     terms::LymanAlphaState{x_hi, n_e}, T, 0).cooling_h;
+    }
     if (c.s.h2_rovib_cooling) {
-      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*y[IH_PLUS], n_e};
+      const terms::H2CoolState h2s{x_h2, n_hi, n_h2, n_h*c.s.x_he, n_h*x_hii, n_e};
       cooling += terms::H2RovibrationalAt(
           terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, x_hi, n_h, T);
     }
-    cooling += ionized::CoolingHII(x_e, y[IH_PLUS], n_h, T, ncr::AlphaBHII(T));
-    cooling += Thermo::CoolingH2diss(x_hi, x_h2, sub.k_h2_h*n_h, sub.k_h2_h2*n_h);
-    cooling += Thermo::CoolingHIion(x_hi, x_e, sub.k_coll_hi*n_h);
+    cooling += terms::HIICooling::SumAnalytic(
+                   terms::IonizedState{n_h, x_e, x_hii}, T,
+                   terms::HIIColumnContext{ncr::AlphaBHII(T)}).cooling_h;
+    // NCR has no He I ionization cooling: x_he and chi_he are 0
+    const terms::CollisionalState<Real> cs{x_hi, x_h2, x_e, 0.0, sub.k_h2_h*n_h,
+                                           sub.k_h2_h2*n_h, sub.k_coll_hi*n_h, 0.0, 0.0};
+    cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
+    cooling += terms::TermList<terms::HICollIon>::Sum<Real>(cs).cooling_h;
     // hot gas: blend toward the CIE helium and metal (and optionally hydrogen) cooling
     if (T > c.s.temp_hot0) {
       Real cie = 0.0;
@@ -694,7 +711,7 @@ struct NCRNetwork {
   KOKKOS_INLINE_FUNCTION static void Closures(Real *, const Real *, const Cell &) {}
 };
 
-using NCR = NCRNetwork<true>;
+using NCRTabulated = NCRNetwork<true>;
 using NCRAnalytic = NCRNetwork<false>;
 
 }  // namespace chemistry2

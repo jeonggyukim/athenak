@@ -7,11 +7,12 @@
 //! \brief Instantiation of the chemistry2 cell loop for NCR with the oxygen ladder
 //!        (O+, O++) and the semi-implicit solver.
 
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-template void Chemistry2::Update<Pair<NCROxygen<2>, SemiImplicit>>(Real t, Real dt);
-template EquilibriumStats Chemistry2::EquilibrateCells<Pair<NCROxygen<2>, SemiImplicit>>(
+using NCROxygenSemi = NetworkSolver<NCROxygen<2>, SemiImplicit>;
+template void Chemistry2::Update<NCROxygenSemi>(Real t, Real dt);
+template EquilibriumStats Chemistry2::EquilibrateCells<NCROxygenSemi>(
     const EquilibriumSettings &q);
 }  // namespace chemistry2

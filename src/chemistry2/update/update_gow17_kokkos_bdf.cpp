@@ -7,9 +7,10 @@
 //! \brief Instantiation of the chemistry2 cell loop for GOW17 with the Kokkos Kernels
 //!        BDF solver.
 
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-template void Chemistry2::Update<Pair<GOW17, KokkosBDF>>(Real t, Real dt);
+using GOW17TabulatedBDF = NetworkSolver<GOW17Tabulated, KokkosBDF>;
+template void Chemistry2::Update<GOW17TabulatedBDF>(Real t, Real dt);
 }  // namespace chemistry2

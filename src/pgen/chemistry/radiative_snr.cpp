@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -44,7 +45,7 @@
 #include "units/units.hpp"
 #include "chemistry2/chemistry2.hpp"
 #include "chemistry2/network/ncr/ncr_rates.hpp"
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 
 namespace {
 
@@ -62,14 +63,15 @@ SpeciesInfo spec;
 int first_scalar = 0;
 Real mu_h = 1.4;
 
-// look up the species table of the network/solver pair selected in <chemistry2>
+// look up the species table of the chemical network selected in <chemistry2>
 SpeciesInfo GetSpecies(ParameterInput *pin) {
   const std::string net = pin->GetString("chemistry2", "network");
-  const std::string solver = pin->GetOrAddString("chemistry2", "ode_solver",
-                                                 "semi_implicit");
+  const std::string solver = pin->GetString("chemistry2", "ode_solver");
+  const bool tabulated = pin->GetOrAddBoolean("chemistry2", "tabulated", true);
   SpeciesInfo s;
-  chemistry2::Dispatch(chemistry2::Find(net, solver), [&](auto pair) {
-    using N = typename decltype(pair)::Network;
+  const int idx = chemistry2::FindNetworkSolver(net, tabulated, solver);
+  chemistry2::CallWithNetworkSolver(idx, [&](auto network_solver) {
+    using N = typename decltype(network_solver)::Network;
     s.nspec = N::NSPEC;
     for (int n = 0; n < N::NSPEC; ++n) {
       s.name.emplace_back(N::rows[n].name);
@@ -78,6 +80,12 @@ SpeciesInfo GetSpecies(ParameterInput *pin) {
       if (N::rows[n].name == "e") s.i_e = n;
     }
   });
+  if (idx < 0) {
+    std::cout << "### FATAL ERROR in radiative_snr: <chemistry2> network = " << net
+              << ", tabulated = " << (tabulated ? "true" : "false") << ", ode_solver = "
+              << solver << " is not built" << std::endl;
+    std::exit(EXIT_FAILURE);
+  }
   return s;
 }
 

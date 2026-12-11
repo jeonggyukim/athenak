@@ -45,11 +45,13 @@
 
 namespace chemistry2 {
 
-//! TABLE: temperature-only coefficients from the rate table (the default, "GOW17"), or
-//! from the analytic fits ("GOW17_analytic", for comparisons with src/chemistry)
+//! TABLE: temperature-only coefficients from the rate table (<chemistry2>/tabulated =
+//! true, the default), or from the analytic fits (tabulated = false, for comparisons
+//! with src/chemistry)
 template <bool TABLE>
 struct GOW17Network {
-  static constexpr std::string_view NAME = TABLE ? "GOW17" : "GOW17_analytic";
+  static constexpr std::string_view NAME = "GOW17";  // <chemistry2>/network
+  static constexpr bool TABULATED = TABLE;
   static constexpr std::array<SpeciesRow, 12> rows = {
       Species("He+").Charge(1).He(1),
       Species("OHx").H(1).O(1),
@@ -120,8 +122,9 @@ struct GOW17Network {
     s.zg = pin->GetOrAddReal(b, "GOW17_Z_g", 1.0);
     s.h2_cooling = terms::ParseH2Cooling(
         pin->GetOrAddString(b, "GOW17_H2_cooling", "moseley"), "GOW17_H2_cooling");
-    // the data files are read only when a GOW17 chemical network is the one selected
-    const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0;
+    // the data files are read only for the selected version of GOW17
+    const bool selected = pin->GetOrAddString(b, "network", "").rfind("GOW17", 0) == 0 &&
+                          pin->GetOrAddBoolean(b, "tabulated", true) == TABLE;
     if (s.he_coll_ion && selected) {
       const std::string dir = pin->GetOrAddString(b, "ion_data_dir",
                                                   DataPath("inputs/chemistry2/ions/"));
@@ -353,7 +356,8 @@ struct GOW17Network {
       const terms::FineStructureState fs{y[IC_PLUS], g.c, g.o, n_hi, n_h2, n_e,
                                          T_cap <= 1.0e6};
       cooling = terms::FineStructure::SumAnalytic(fs, T_cap, 0).cooling_other;
-      const Real c_lya = Thermo::CoolingLya(g.h, n_e, T);
+      const Real c_lya = terms::TermList<terms::LymanAlpha>::SumAnalytic(
+                             terms::LymanAlphaState{g.h, n_e}, T, 0).cooling_h;
       cooling += c_lya;
       cooling_h += c_lya;
       cooling += terms::TermList<terms::CORotational>::Sum<Real>(
@@ -365,23 +369,30 @@ struct GOW17Network {
         cooling += terms::H2RovibrationalAt(
             terms::H2RovibState{h2s, c.s.h2_cooling, T < c.s.temp_hot1}, g.h, n_h, T_cap);
       }
-      cooling += Thermo::CoolingRec(c.s.zd, T_cap, n_e, c.g0);
-      cooling += Thermo::CoolingH2diss(g.h, y[IH2], r.k2[gow17::I2_H2_H],
-                                       r.k2[gow17::I2_H2_H2]);
-      const Real c_hi = Thermo::CoolingHIion(g.h, g.e, r.k2[gow17::I2_H_E]);
+      cooling += terms::TermList<terms::GrainRecCooling>::Sum<Real>(
+                     terms::DustState<Real>{T_cap, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
+                                            c.s.alpha_gd}).cooling_other;
+      const terms::CollisionalState<Real> cs{
+          g.h, y[IH2], g.e, g.he, r.k2[gow17::I2_H2_H], r.k2[gow17::I2_H2_H2],
+          r.k2[gow17::I2_H_E], r.k2[gow17::I2_HE_E], c.s.chi_he_erg};
+      cooling += terms::TermList<terms::H2CollDiss>::Sum<Real>(cs).cooling_other;
+      const Real c_hi = terms::TermList<terms::HICollIon>::Sum<Real>(cs).cooling_h;
       cooling += c_hi;
       cooling_h += c_hi;
       if (c.s.hii_cooling) {  // r.k2 carries n_H: alpha_B = k2[HP_E]/n_H
-        const Real c_hii = ionized::CoolingHII(g.e, y[IH_PLUS], n_h, T,
-                                                 r.k2[gow17::I2_HP_E]*c.inv_n_h);
+        const Real c_hii = terms::HIICooling::SumAnalytic(
+            terms::IonizedState{n_h, g.e, y[IH_PLUS]}, T,
+            terms::HIIColumnContext{r.k2[gow17::I2_HP_E]*c.inv_n_h}).cooling_h;
         cooling += c_hii;
         cooling_h += c_hii;
       }
-      if (c.s.he_coll_ion) {  // He I ionization energy per ionization
-        cooling += c.s.chi_he_erg*r.k2[gow17::I2_HE_E]*g.e*g.he;
+      if (c.s.he_coll_ion) {
+        cooling += terms::TermList<terms::HeICollIon>::Sum<Real>(cs).cooling_other;
       }
       if (c.s.dust_cooling) {
-        cooling += dust::GasToDust(n_h, T, c.s.temp_dust, c.s.zd, c.s.alpha_gd);
+        cooling += terms::TermList<terms::GasDust>::Sum<Real>(
+                       terms::DustState<Real>{T, n_h, n_e, c.g0, c.s.zd, c.s.temp_dust,
+                                              c.s.alpha_gd}).cooling_other;
       }
     }
     if (c.s.hot && T > c.s.temp_hot0) {
@@ -733,7 +744,7 @@ struct GOW17Network {
   KOKKOS_INLINE_FUNCTION static void Closures(Real *, const Real *, const Cell &) {}
 };
 
-using GOW17 = GOW17Network<true>;
+using GOW17Tabulated = GOW17Network<true>;
 using GOW17Analytic = GOW17Network<false>;
 
 }  // namespace chemistry2

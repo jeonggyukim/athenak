@@ -23,7 +23,7 @@
 namespace {
 
 using test_abund::X_HE;
-using Net = chemistry2::NCR;
+using Net = chemistry2::NCRTabulated;
 constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e-12;
 
 //! The source rows of the table: log10 T, Lambda_He, Lambda_metal, xe_He, xe_metal

@@ -30,6 +30,7 @@ namespace chemistry2 {
 
 struct H2 {
   static constexpr std::string_view NAME = "H2";  // <chemistry2>/network
+  static constexpr bool TABULATED = true;  // one version; <chemistry2>/tabulated = true
   static constexpr std::array<SpeciesRow, 2> rows = {
       Species("H2").H(2),
       Species("H").H(1)};

@@ -7,14 +7,16 @@
 //! \brief Instantiation of the chemistry2 cell loop for NCR (tabulated and analytic)
 //!        with the semi-implicit solver.
 
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-template void Chemistry2::Update<Pair<NCR, SemiImplicit>>(Real t, Real dt);
-template EquilibriumStats Chemistry2::EquilibrateCells<Pair<NCR, SemiImplicit>>(
+using NCRSemi = NetworkSolver<NCRTabulated, SemiImplicit>;
+using NCRAnalyticSemi = NetworkSolver<NCRAnalytic, SemiImplicit>;
+template void Chemistry2::Update<NCRSemi>(Real t, Real dt);
+template EquilibriumStats Chemistry2::EquilibrateCells<NCRSemi>(
     const EquilibriumSettings &q);
-template void Chemistry2::Update<Pair<NCRAnalytic, SemiImplicit>>(Real t, Real dt);
-template EquilibriumStats Chemistry2::EquilibrateCells<Pair<NCRAnalytic, SemiImplicit>>(
+template void Chemistry2::Update<NCRAnalyticSemi>(Real t, Real dt);
+template EquilibriumStats Chemistry2::EquilibrateCells<NCRAnalyticSemi>(
     const EquilibriumSettings &q);
 }  // namespace chemistry2

@@ -38,8 +38,8 @@ int main(int argc, char *argv[]) {
   const Real dt = (argc > 2) ? std::atof(argv[2]) : 0.01;
   const int repeats = (argc > 3) ? std::atoi(argv[3]) : 3;
   const Real n_h = (argc > 4) ? std::atof(argv[4]) : 100.0;
-  using G = chemistry2::GOW17;
-  using N = chemistry2::NCR;
+  using G = chemistry2::GOW17Tabulated;
+  using N = chemistry2::NCRTabulated;
   constexpr int NG = G::NSPEC, NN = N::NSPEC;
   Kokkos::View<Real*[4]> state("state", n);  // T, x_H2, x_H+, x_C+
   {

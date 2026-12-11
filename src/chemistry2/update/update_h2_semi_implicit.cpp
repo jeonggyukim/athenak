@@ -5,13 +5,14 @@
 //========================================================================================
 //! \file update_h2_semi_implicit.cpp
 //! \brief Instantiation of the chemistry2 cell loop for H2 with the semi-implicit solver.
-//!        One file per registered pair, so the pairs compile in parallel.
+//!        One file per row of the network-solver table, so the rows compile in parallel.
 
-#include "chemistry2/registry.hpp"
+#include "chemistry2/network_solver_table.hpp"
 #include "chemistry2/update/update.hpp"
 
 namespace chemistry2 {
-template void Chemistry2::Update<Pair<H2, SemiImplicit>>(Real t, Real dt);
-template EquilibriumStats Chemistry2::EquilibrateCells<Pair<H2, SemiImplicit>>(
+using H2Semi = NetworkSolver<H2, SemiImplicit>;
+template void Chemistry2::Update<H2Semi>(Real t, Real dt);
+template EquilibriumStats Chemistry2::EquilibrateCells<H2Semi>(
     const EquilibriumSettings &q);
 }  // namespace chemistry2

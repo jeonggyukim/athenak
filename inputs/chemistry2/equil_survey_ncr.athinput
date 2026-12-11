@@ -5,6 +5,7 @@
 
 <chemistry2>
 network          = NCR
+tabulated        = true       # false: analytic fits instead of the rate table
 ode_solver       = semi_implicit
 NCR_Z_d          = 1.0        # replaced per grid point by the survey axes
 NCR_Z_g          = 1.0

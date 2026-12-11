@@ -52,6 +52,7 @@ mu          = 1.27
 
 <chemistry2>
 network          = GOW17
+tabulated        = true       # false: analytic fits instead of the rate table
 ode_solver       = semi_implicit
 radiation_G0     = 1.0        # chi0, as Tigris
 radiation_CR     = 2e-16      # xi_cr0, as Tigris
