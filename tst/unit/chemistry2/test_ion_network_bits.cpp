@@ -8,7 +8,8 @@
 //!        frozen one-ladder IonNetwork1a: Prepare, Temperature, MaxStep, Edot,
 //!        EdotWithDerivative and a full semi-implicit solve, on random states from
 //!        cold gas to 1.8e4 K (below temp_hot0), including an oxygen budget below the
-//!        stored ions and the 1 K floor.
+//!        stored ions and the 1 K floor. NCR,O3's O++ -> O_high link has no ionization
+//!        here, so O_high stays empty; LadderTable is covered by test_ncr_oxygen_fixed_t.
 
 #include <cmath>
 #include <cstdio>
@@ -43,15 +44,27 @@ typename Net::Settings MakeSettings(const std::string &dir) {
                             chemistry2::ions::IonCoolingTable()};
   st.base.table = chemistry2::ncr::BuildNCRTable();
   chemistry2::NCRTabulated::RemoveCoolingOf<8>(st.base);
-  auto ions = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
-                                              st.base.table.grid, 8, 2);
+  const chemistry2::ions::IonRateData data(dir);
   auto cool = chemistry2::ions::BuildIonCoolingTable(
       st.base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
   if constexpr (std::is_same_v<Net, Old>) {
-    st.ions = ions;
+    st.ions = chemistry2::ions::BuildIonTable(data, st.base.table.grid, 8, 2);
     st.cool = cool;
   } else {
-    st.ions[0] = ions;
+    // the O++ -> O_high link with no ionization: O_high is never formed
+    namespace ci = chemistry2::ions;
+    st.ions[0] = chemistry2::BuildRowTable(
+        st.base.table.grid, 3*ci::LINK_COLS + 2, [&](Real T, Real *row) {
+          row[ci::HighChargeColumn(3)] = 0.0;      // O_high at its row charge
+          row[ci::HighCoolingColumn(3)] = -1000.0;  // and without cooling
+          for (int q = 0; q < 3; ++q) {
+            Real *r = row + q*ci::LINK_COLS;
+            r[ci::L_CI] = (q < 2) ? data.ci.Rate(8, 8 - q, T) : 0.0;
+            r[ci::L_CT_ION] = (q < 2) ? data.ct.CtIon(8, 8 - q, T) : 0.0;
+            r[ci::L_REC] = data.rec.Rate(8, 7 - q, T);
+            r[ci::L_CT_REC] = data.ct.CtRec(8, 7 - q, T);
+          }
+        });
     st.cool[0] = cool;
   }
   return st;
@@ -61,7 +74,7 @@ typename Net::Settings MakeSettings(const std::string &dir) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  static_assert(New::NSPEC == Old::NSPEC && New::ILADDER == Old::ILADDER);
+  static_assert(New::NSPEC == Old::NSPEC + 1 && New::ILADDER == Old::ILADDER);
 
   std::string dir(__FILE__);
   dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
@@ -110,7 +123,8 @@ int main(int argc, char *argv[]) {
     const int so_n = chemistry2::SemiImplicit<Old>::Solve(si, co, 0.0, 0.1, yo, eo);
     const int sn_n = chemistry2::SemiImplicit<New>::Solve(si, cn, 0.0, 0.1, yn, en);
     same = same && so_n == sn_n && Same(eo, en);
-    for (int n = 0; n < New::NSPEC; ++n) same = same && Same(yo[n], yn[n]);
+    for (int n = 0; n < Old::NSPEC; ++n) same = same && Same(yo[n], yn[n]);
+    same = same && yn[Old::NSPEC] == 0.0;  // O_high stays empty with its rates off
     if (!same) {
       if (n_diff < 5) std::printf("  differs: n_H %.3g, T0 %.3g\n", n_h, T0);
       ++n_diff;

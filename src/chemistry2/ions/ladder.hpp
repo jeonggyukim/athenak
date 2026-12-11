@@ -88,7 +88,11 @@ struct Ladder {
   static_assert(TOP >= 2 && TOP <= Z + 1, "TOP counts stages from the neutral: 2..Z+1");
   static constexpr int ATOMIC_NUMBER = Z;
   static constexpr int TOP_STAGE = TOP;
-  static constexpr int NION = TOP - 1;  // stored ions El+ .. El^(TOP-1)+
+  static constexpr int NION = TOP - 1;  // tracked ions El+ .. El^(TOP-1)+
+  //! one higher-ions species El_high for the stages El^TOP+ and above, unless TOP is the
+  //! bare nucleus
+  static constexpr bool HIGH = TOP <= Z;
+  static constexpr int NROW = NION + (HIGH ? 1 : 0);  // tracked ions, then El_high
   static constexpr Element ELEM = ElementOf(Z).elem;
   static constexpr std::string_view SYMBOL = ElementOf(Z).symbol;
   static constexpr std::string_view FILE_STEM = ElementOf(Z).file;
@@ -96,13 +100,18 @@ struct Ladder {
   static constexpr int N_COOL = NION < ElementOf(Z).n_cool ? NION : ElementOf(Z).n_cool;
 
   //! Ion names, kept in static storage so the species rows can view them
-  static constexpr std::array<FixedName<8>, NION> NAMES = [] {
-    std::array<FixedName<8>, NION> a{};
+  static constexpr std::array<FixedName<8>, NROW> NAMES = [] {
+    std::array<FixedName<8>, NROW> a{};
     for (int q = 1; q <= NION; ++q) a[q - 1] = IonName(SYMBOL, q);
+    if constexpr (HIGH) {
+      a[NION].Append(SYMBOL);
+      a[NION].Append("_high");
+    }
     return a;
   }();
 
-  //! Species row of El^q+, 1 <= q <= NION
+  //! Species row of El^q+ for 1 <= q <= NION; q = NION + 1 is El_high, whose row charge
+  //! TOP is its lowest stage (the mean charge enters the electrons separately)
   static constexpr SpeciesRow Row(const int q) {
     return Species(NAMES[q - 1].view()).Charge(q).Atoms(ELEM, 1);
   }

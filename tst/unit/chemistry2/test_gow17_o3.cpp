@@ -46,7 +46,7 @@ int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
   static_assert(G::NAME == "GOW17,O3");
-  static_assert(G::NSPEC == Tab::NSPEC + 1 && G::ADOPTED[0] == Tab::IO_PLUS);
+  static_assert(G::NSPEC == Tab::NSPEC + 2 && G::ADOPTED[0] == Tab::IO_PLUS);
   static_assert(G::FIRST[0] == Tab::IO_PLUS && IO2 == Tab::NSPEC);
   static_assert(std::is_same_v<G::UpdateOrder, Tab::UpdateOrder>);
   static_assert(G::CUSTOM_UPDATE<Tab::IO_PLUS> && G::CUSTOM_UPDATE<Tab::ICO>);
@@ -61,14 +61,15 @@ int main(int argc, char *argv[]) {
                      3.0e20, true, false};
   base.table = chemistry2::gow17::BuildGOW17Table(false);
   G::Settings st{base, {}, {}};
-  st.ions[0] = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
-                                               base.table.grid, 8, 2);
+  const std::string cie_dir = dir + "../cie/chianti_v11/";
+  st.ions[0] = G::LadderTable<0>(chemistry2::ions::IonRateData(dir), base.table.grid,
+                                 cie_dir);
   st.cool[0] = chemistry2::ions::BuildIonCoolingTable(
       base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});
   // the ladder's own rates and line cooling zeroed (ln Lambda = -1000)
   G::Settings sz = st;
-  sz.ions[0] = chemistry2::ions::BuildIonTable(chemistry2::ions::IonRateData(dir),
-                                               base.table.grid, 8, 2);
+  sz.ions[0] = G::LadderTable<0>(chemistry2::ions::IonRateData(dir), base.table.grid,
+                                 cie_dir);
   Kokkos::deep_copy(sz.ions[0].data, 0.0);
   sz.cool[0] = chemistry2::ions::BuildIonCoolingTable(
       base.table.grid, dir + "ion_cooling/", {"o_2", "o_3"});

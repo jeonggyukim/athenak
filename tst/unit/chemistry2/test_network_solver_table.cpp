@@ -56,7 +56,7 @@ int main(int argc, char *argv[]) {
   report.Expect(chemistry2::SpeciesCount("GOW17") == 12 &&
                 chemistry2::SpeciesCount("H2") == 2 &&
                 chemistry2::SpeciesCount("NCR") == 3 &&
-                chemistry2::SpeciesCount("NCR,O3") == 5 &&
+                chemistry2::SpeciesCount("NCR,O3") == 6 &&
                 chemistry2::SpeciesCount("NL99") == -1, "SpeciesCount");
 
   bool called_h2 = false;
