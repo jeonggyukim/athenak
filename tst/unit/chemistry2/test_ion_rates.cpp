@@ -25,8 +25,7 @@
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  std::string dir(__FILE__);
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
+  const std::string dir = std::string(UNIT_TEST_DIR) + "/../../../inputs/chemistry2/ions/";
   Rates::RecombRate rec;
   rec.Load(dir + "badnell_rr_2023.dat", dir + "badnell_dr_C_2023.dat",
            dir + "badnell_dr_E_2023.dat");

@@ -41,8 +41,7 @@ double Rel(double a, double b) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  std::string path(__FILE__);
-  path = path.substr(0, path.find_last_of('/')) + "/data/tigris_ncr_states.txt";
+  const std::string path = std::string(UNIT_TEST_DIR) + "/data/tigris_ncr_states.txt";
   std::ifstream in(path);
   report.Expect(in.good(), "read " + path);
   const Net::Settings st{};
@@ -110,6 +109,10 @@ int main(int argc, char *argv[]) {
     }
     ++n;
   }
+  if (n == 0) {
+    report.Expect(false, "no states read");
+    return report.ExitCode();
+  }
   std::printf("  %d states:", n);
   for (int k = 0; k < 7; ++k) std::printf(" %s %.1e", names[k], worst[k]);
   std::printf("\n");
@@ -146,8 +149,7 @@ int main(int argc, char *argv[]) {
   // (smoothstep and blended helium here, logistic and full-weight helium there), so the
   // window is reported but not checked.
   {
-    std::string dir(__FILE__);
-    dir = dir.substr(0, dir.find_last_of('/'));
+    const std::string dir(UNIT_TEST_DIR);
     Net::Settings sh = st;
     sh.cie = chemistry2::hot::MakeCIETable(chemistry2::hot::ReadCIESource(
         dir + "/../../../inputs/chemistry2/cie/tigress_coolftn_ncr.txt"));

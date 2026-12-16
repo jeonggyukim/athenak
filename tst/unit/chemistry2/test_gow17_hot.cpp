@@ -34,8 +34,7 @@ int main(int argc, char *argv[]) {
   unit::Report report;
   namespace hot = chemistry2::hot;
   namespace g17 = chemistry2::gow17;
-  std::string root(__FILE__);
-  root = root.substr(0, root.find_last_of('/')) + "/../../../";
+  const std::string root = std::string(UNIT_TEST_DIR) + "/../../../";
   const hot::CIESource src =
       hot::ReadCIESource(root + "inputs/chemistry2/cie/tigress_coolftn_ncr.txt");
   const Real t0 = 2.0e4, t1 = 3.5e4;

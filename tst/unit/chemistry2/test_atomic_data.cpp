@@ -21,8 +21,7 @@
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  std::string dir(__FILE__);
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
+  const std::string dir = std::string(UNIT_TEST_DIR) + "/../../../inputs/chemistry2/ions/";
 
   // the He I row of voronov97_coll_ion.dat: 1 1 24.6 0 1.75e-08 0.18 0.35
   Rates::CollIonRate ci;
