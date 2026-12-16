@@ -99,8 +99,8 @@ int main(int argc, char *argv[]) {
       const Real g_oth = Th::CoolingCII(s.x_cii, nn_hi, nn_h2, nn_e, T) +
                          Th::CoolingCI(s.x_ci, nn_hi, nn_h2, nn_e, T) +
                          Th::CoolingOI(s.x_oi, nn_hi, nn_h2, nn_e, T) +
-                         (s.x_co > 0 ? Th::CoolingCOR(s.x_co, nn_hi, nn_h2, nn_e, T,
-                                                      n_h*s.x_co/(vth/3.086e20)) : 0.0) +
+                         (s.x_co > 0 ? Th::CoolingCO(s.x_co, nn_hi, nn_h2, nn_e, T,
+                                                     n_h*s.x_co/(vth/3.086e20)) : 0.0) +
                          Th::CoolingRec(1.0, T, nn_e, g) +
                          chemistry2::ionized::CoolingNebular(x_e, x_hii, n_h, T, 1.0);
       const Real got_g[4] = {g_hi, g_hii, g_h2, g_oth};

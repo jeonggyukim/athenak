@@ -588,9 +588,9 @@ class Thermo {
    * \return Real Cooling rate for CO rotational lines in erg H^-1 s^-1
    */
   template <class S>
-  KOKKOS_INLINE_FUNCTION static S CoolingCOR(const Real xCO, const Real nHI,
-                                             const Real nH2, const Real ne, S T,
-                                             const S NCOeff) {
+  KOKKOS_INLINE_FUNCTION static S CoolingCO(const Real xCO, const Real nHI,
+                                            const Real nH2, const Real ne, S T,
+                                            const S NCOeff) {
     // effective number density of colliders
     // TODO(Gong): potentially can use despotic to generate a more accurate
     // value for interpolation, might be faster too

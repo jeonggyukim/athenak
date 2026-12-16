@@ -145,12 +145,12 @@ int main(int argc, char *argv[]) {
   Compare(r, "CoolingLya", Draw,
           [](const A &a) { return Old::CoolingLya(a.xHI, a.ne, a.T); },
           [](const A &a) { return New::CoolingLya(a.xHI, a.ne, a.T); });
-  Compare(r, "CoolingCOR", Draw,
+  Compare(r, "CoolingCO", Draw,
           [](const A &a) {
             return Old::CoolingCOR(a.xCO, a.xHI*a.nH, a.xH2*a.nH, a.ne, a.T, a.NCO);
           },
           [](const A &a) {
-            return New::CoolingCOR(a.xCO, a.xHI*a.nH, a.xH2*a.nH, a.ne, a.T, a.NCO);
+            return New::CoolingCO(a.xCO, a.xHI*a.nH, a.xH2*a.nH, a.ne, a.T, a.NCO);
           });
   // above 50 K; below it chemistry2 has no electron term
   auto draw_above_50 = []() {
