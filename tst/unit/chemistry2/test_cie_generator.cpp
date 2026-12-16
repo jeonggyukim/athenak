@@ -21,8 +21,7 @@ int main(int argc, char *argv[]) {
   unit::Report report;
   namespace ions = chemistry2::ions;
   namespace hot = chemistry2::hot;
-  std::string root(__FILE__);
-  root = root.substr(0, root.find_last_of('/')) + "/../../../";
+  const std::string root = std::string(UNIT_TEST_DIR) + "/../../../";
   const ions::CIEGenerator gen(root + "inputs/chemistry2/cie/chianti_v11/", 0.1);
   const unsigned all = (1u << ions::N_CIE_PIECES) - 1u;
 

@@ -47,8 +47,7 @@ std::vector<std::vector<double>> SourceRows(const std::string &path) {
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  std::string root(__FILE__);
-  root = root.substr(0, root.find_last_of('/')) + "/../../../";
+  const std::string root = std::string(UNIT_TEST_DIR) + "/../../../";
   const std::string path = root + "inputs/chemistry2/cie/tigress_coolftn_ncr.txt";
   const Real t0 = 2.0e4, t1 = 3.5e4;
 

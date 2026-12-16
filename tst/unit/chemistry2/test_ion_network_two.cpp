@@ -72,8 +72,7 @@ int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
   using test_abund::X_HE;
-  std::string dir(__FILE__);
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
+  const std::string dir = std::string(UNIT_TEST_DIR) + "/../../../inputs/chemistry2/ions/";
   const chemistry2::ions::IonRateData data(dir);
   One::Settings s1{};
   s1.base.table = chemistry2::ncr::BuildNCRTable();

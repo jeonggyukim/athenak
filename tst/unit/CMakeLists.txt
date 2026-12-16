@@ -56,6 +56,8 @@ foreach(src ${UNIT_TESTS})
   if (Kokkos_ENABLE_CUDA)
     target_compile_options(${target} PRIVATE -fmad=false)
   endif()
+  # Absolute source directory of the test, so data files are found from any directory
+  target_compile_definitions(${target} PRIVATE UNIT_TEST_DIR="${dir}")
   add_test(NAME ${module}/${name} COMMAND ${target})
   set_tests_properties(${module}/${name} PROPERTIES LABELS unit TIMEOUT 60)
 endforeach()

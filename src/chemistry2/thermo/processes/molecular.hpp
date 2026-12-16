@@ -151,7 +151,7 @@ struct CORotational {
                               units::Units::CO_mass_cgs)*st.T);
     const S grad_eff = dual::fmax(vth*(1.0/st.leff_co_max), st.grad_v);
     const S n_co_eff = (st.n_h*st.x_co)/grad_eff;
-    return Thermo::CoolingCOR(st.x_co, st.n_hi, st.n_h2, st.n_e, st.T, n_co_eff);
+    return Thermo::CoolingCO(st.x_co, st.n_hi, st.n_h2, st.n_e, st.T, n_co_eff);
   }
 };
 

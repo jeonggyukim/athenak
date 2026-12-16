@@ -54,8 +54,7 @@ int main(int argc, char *argv[]) {
   report.Expect(G::rows[IO2].name == "O++" && G::rows[IO2].charge == 2,
                 "O++ appended after GOW17's species");
 
-  std::string dir(__FILE__);
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
+  const std::string dir = std::string(UNIT_TEST_DIR) + "/../../../inputs/chemistry2/ions/";
   Tab::Settings base{};
   base.table = chemistry2::gow17::BuildGOW17Table(false);
   G::Settings st{base, {}, {}};
@@ -128,8 +127,7 @@ int main(int argc, char *argv[]) {
 
     // the mask removes exactly oxygen's CIE electrons; the tracked metal charge is the
     // stored O rows at their row charges
-    std::string root(__FILE__);
-    root = root.substr(0, root.find_last_of('/')) + "/../../../";
+    const std::string root = std::string(UNIT_TEST_DIR) + "/../../../";
     const chemistry2::ions::CIEGenerator gen(root + "inputs/chemistry2/cie/chianti_v11/",
                                              hs.x_he);
     namespace ions = chemistry2::ions;

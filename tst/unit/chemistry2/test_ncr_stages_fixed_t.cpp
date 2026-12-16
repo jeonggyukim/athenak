@@ -78,8 +78,7 @@ int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
   static_assert(Net::NAME == "NCR,N3,O3,S4");
-  std::string dir(__FILE__);
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
+  const std::string dir = std::string(UNIT_TEST_DIR) + "/../../../inputs/chemistry2/ions/";
   // Z_d = 1e-10: grain-assisted recombination off (NCR divides by Z_d, so not 0)
   Net::Settings st{};
   st.base.zd = 1.0e-10;

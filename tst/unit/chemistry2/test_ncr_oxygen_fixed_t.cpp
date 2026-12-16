@@ -38,8 +38,7 @@ constexpr Real MU_H = 1.4, GAMMA = 5.0/3.0, U_TIME = 3.15576e13, U_ENERGY = 1.0e
 int main(int argc, char *argv[]) {
   Kokkos::ScopeGuard guard(argc, argv);
   unit::Report report;
-  std::string dir(__FILE__);
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
+  const std::string dir = std::string(UNIT_TEST_DIR) + "/../../../inputs/chemistry2/ions/";
   // Z_d = 1e-10: grain-assisted recombination off, as in the Cloudy model (no grains);
   // NCR divides by Z_d (x_e,mol, the CO critical density), so not 0
   Net::Settings st{};

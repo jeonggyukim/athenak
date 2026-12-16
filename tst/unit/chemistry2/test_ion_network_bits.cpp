@@ -74,8 +74,7 @@ int main(int argc, char *argv[]) {
   unit::Report report;
   static_assert(New::NSPEC == Old::NSPEC + 1 && New::ISTAGES == Old::ISTAGES);
 
-  std::string dir(__FILE__);
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../../../inputs/chemistry2/ions/";
+  const std::string dir = std::string(UNIT_TEST_DIR) + "/../../../inputs/chemistry2/ions/";
   const Old::Settings so = MakeSettings<Old>(dir);
   const New::Settings sn = MakeSettings<New>(dir);
   const chemistry2::SemiImplicitSettings si{0.1, 1.0e-12, 100000, true};
