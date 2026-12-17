@@ -28,6 +28,10 @@
 
 namespace ray_tracing {
 
+//! How a crossing adds to rad_mom. Only atomic is correct when photons run in
+//! parallel; plain and none exist to time the cost of the atomics and of the deposit.
+enum class DepositMode {atomic, plain, none};
+
 //! The interface RayTracing calls, independent of the number of bands
 class PhotonTracerBase {
  public:
@@ -39,6 +43,8 @@ class PhotonTracerBase {
   //! Every photon from where it is to the MeshBlock edge, or until all its bands are
   //! terminated
   virtual void Traverse() = 0;
+  //! Traverse with the given deposit, for timing only
+  virtual void TraverseTiming(DepositMode mode) = 0;
   //! Luminosity per band carried out of the MeshBlock and lost to termination, summed
   //! over this rank's photons
   virtual void PhotonBudget(std::vector<Real> &esc, std::vector<Real> &lost) = 0;
@@ -60,7 +66,15 @@ class PhotonTracer : public PhotonTracerBase {
   std::int64_t NumPhotons() const override {return nphot_;}
   // public, not private: CUDA lambdas cannot be defined in private member functions
   void Inject() override;
-  void Traverse() override;
+  void Traverse() override {TraverseWith<DepositMode::atomic>();}
+  void TraverseTiming(DepositMode mode) override {
+    switch (mode) {
+      case DepositMode::atomic: TraverseWith<DepositMode::atomic>(); break;
+      case DepositMode::plain: TraverseWith<DepositMode::plain>(); break;
+      case DepositMode::none: TraverseWith<DepositMode::none>(); break;
+    }
+  }
+  template <DepositMode MODE> void TraverseWith();
   void PhotonBudget(std::vector<Real> &esc, std::vector<Real> &lost) override;
   Real FaceCrossings() override;
 
@@ -104,7 +118,8 @@ void PhotonTracer<NGROUP>::Inject() {
 }
 
 template <int NGROUP>
-void PhotonTracer<NGROUP>::Traverse() {
+template <DepositMode MODE>
+void PhotonTracer<NGROUP>::TraverseWith() {
   auto buf = buf_;
   auto rad_mom = prayt_->rad_mom;
   auto chi_rayt = prayt_->chi_rayt;
@@ -153,10 +168,17 @@ void PhotonTracer<NGROUP>::Traverse() {
         const Real dtau = static_cast<Real>(chi_rayt(m, k, j, i, f))*dx*ell;
         const Real lg = lum[f]*OneMinusExpNegOverX(dtau);
         const Real dj = lg*wgt;
-        Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IJ), dj);
-        Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHX), nx*dj);
-        Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHY), ny*dj);
-        Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHZ), nz*dj);
+        if constexpr (MODE == DepositMode::atomic) {
+          Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IJ), dj);
+          Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHX), nx*dj);
+          Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHY), ny*dj);
+          Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHZ), nz*dj);
+        } else if constexpr (MODE == DepositMode::plain) {
+          rad_mom(m, k, j, i, f, IJ) += dj;
+          rad_mom(m, k, j, i, f, IHX) += nx*dj;
+          rad_mom(m, k, j, i, f, IHY) += ny*dj;
+          rad_mom(m, k, j, i, f, IHZ) += nz*dj;
+        }
         lum[f] -= lg*dtau;
         nalive += (lum[f] > lum_min[f]) ? 1 : 0;
       }

@@ -197,6 +197,26 @@ void RaytPointFinal(ParameterInput *pin, Mesh *pm) {
               t_budget, t_tot);
   std::printf("rayt_point throughput: %.6e photons/s, %.6e face crossings/s, "
               "%.6e cell-updates/s\n", nphot/t_trav, ncross/t_trav, ncell/t_tot);
+
+  // the traversal with atomic adds, plain adds, and no deposit
+  const ray_tracing::DepositMode modes[3] = {ray_tracing::DepositMode::atomic,
+                                             ray_tracing::DepositMode::plain,
+                                             ray_tracing::DepositMode::none};
+  double t_mode[3] = {0.0, 0.0, 0.0};
+  for (int im = 0; im < 3; ++im) {
+    for (int n = 0; n < ntrace; ++n) {
+      prayt->PrepareFields();
+      prayt->ptracer->Inject();
+      Kokkos::fence();
+      timer.reset();
+      prayt->ptracer->TraverseTiming(modes[im]);
+      Kokkos::fence();
+      t_mode[im] += timer.seconds();
+    }
+    t_mode[im] /= ntrace;
+  }
+  std::printf("rayt_point traverse by deposit [s]: atomic %.6e plain %.6e none %.6e\n",
+              t_mode[0], t_mode[1], t_mode[2]);
 }
 
 }  // namespace
