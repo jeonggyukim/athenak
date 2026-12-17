@@ -248,7 +248,7 @@ void MeshBlockPack::AddPhysics(ParameterInput *pin) {
   }
 
   // Ray tracing: its own "ray_tracing" task list, run before chemistry2 reads the bands
-  if (pin->DoesBlockExist("ray_tracing")) {
+  if (pin->DoesBlockExist("rayt_point")) {
     prayt = new ray_tracing::RayTracing(this, pin);
     prayt->AssembleTasks(tl_map);
   } else {
