@@ -24,6 +24,7 @@
 #include "mesh/nghbr_index.hpp"
 #include "parameter_input.hpp"
 #include "ray_tracing/ray_tracing.hpp"
+#include "ray_tracing/core/ghost_layer.hpp"
 #include "ray_tracing/core/walker.hpp"
 #include "ray_tracing/point/photon_tracer.hpp"
 #include "tasklist/task_list.hpp"
@@ -207,8 +208,9 @@ void RayTracing::AddPointSourceRadiator(const PointSourceRadiator &src) {
     FatalError(__FILE__, __LINE__, "a point source needs one luminosity per band");
   }
   const RegionSize &ms = pmy_pack_->pmesh->mesh_size;
-  if (src.x1 < ms.x1min || src.x1 > ms.x1max || src.x2 < ms.x2min ||
-      src.x2 > ms.x2max || src.x3 < ms.x3min || src.x3 > ms.x3max) {
+  // the upper faces of the mesh are outside, as in Tigris
+  if (src.x1 < ms.x1min || src.x1 >= ms.x1max || src.x2 < ms.x2min ||
+      src.x2 >= ms.x2max || src.x3 < ms.x3min || src.x3 >= ms.x3max) {
     FatalError(__FILE__, __LINE__, "a point source is outside the mesh");
   }
   src_list.push_back(src);
@@ -223,7 +225,7 @@ void RayTracing::AssembleTasks(std::map<std::string, std::shared_ptr<TaskList>> 
   id.finish = list->AddTask(&RayTracing::Finish, this, id.trace);
 }
 
-void RayTracing::PrepareFields() {
+void RayTracing::PrepareFields(bool initial) {
   Kokkos::deep_copy(rad_mom.a, 0.0);
   if (UpdateOpacity_ != nullptr) {
     UpdateOpacity_(pmy_pack_, chi_rayt);
@@ -246,9 +248,7 @@ void RayTracing::PrepareFields() {
   auto h_cell = Kokkos::create_mirror_view(src_cell);
   auto h_lum = Kokkos::create_mirror_view(src_lum);
   auto h_gid = Kokkos::create_mirror_view(src_gid);
-  auto in = [](Real x, Real lo, Real hi, Real hi_mesh) {
-    return x >= lo && (x < hi || (x == hi && hi == hi_mesh));
-  };
+  auto in = [](Real x, Real lo, Real hi) { return x >= lo && x < hi; };
   for (int s = 0; s < nsrc; ++s) {
     const PointSourceRadiator &src = src_list[s];
     h_cell(s, 0) = (src.x1 - ms.x1min)/dx;
@@ -258,9 +258,8 @@ void RayTracing::PrepareFields() {
     h_gid(s) = -1;
     for (int m = 0; m < pmy_pack_->nmb_thispack; ++m) {
       const RegionSize &bs = pmy_pack_->pmb->mb_size.h_view(m);
-      if (in(src.x1, bs.x1min, bs.x1max, ms.x1max) &&
-          in(src.x2, bs.x2min, bs.x2max, ms.x2max) &&
-          in(src.x3, bs.x3min, bs.x3max, ms.x3max)) {
+      if (in(src.x1, bs.x1min, bs.x1max) && in(src.x2, bs.x2min, bs.x2max) &&
+          in(src.x3, bs.x3min, bs.x3max)) {
         h_gid(s) = pmy_pack_->gids + m;
         break;
       }
@@ -274,7 +273,9 @@ void RayTracing::PrepareFields() {
   Kokkos::deep_copy(src_lum, h_lum);
   Kokkos::deep_copy(src_gid, h_gid);
 
-  if (rotate_rays == RotateRays::on) {
+  if (rotate_rays == RotateRays::on && initial) {
+    rot = DrawRotation(rseed, pm->ncycle, -1);
+  } else if (rotate_rays == RotateRays::on) {
     const int cycle = pm->ncycle;
     if (cycle != last_cycle_) {
       last_cycle_ = cycle;
@@ -284,81 +285,19 @@ void RayTracing::PrepareFields() {
   }
 }
 
-namespace {
-//! Cell (m; a1, a2, a3) of the ghost layer, in block-local active indices (-1 .. n), and
-//! the active cell it stands for: across an interior face, the neighbour's cell; across
-//! the domain edge, the block's own cell next to it (Tigris folds that layer onto it).
-//! Returns the target's local block index in mt and its local indices in t1, t2, t3.
-KOKKOS_INLINE_FUNCTION
-void GhostTarget(const DvceArray2D<int> &nb_gid, int gids, int m, int a1, int a2, int a3,
-                 int n1, int n2, int n3, int &mt, int &t1, int &t2, int &t3) {
-  int o1 = Offset(a1, 0, n1), o2 = Offset(a2, 0, n2), o3 = Offset(a3, 0, n3);
-  if (o1 != 0 && nb_gid(m, (o1 + 1) + 3 + 9) < 0) {
-    a1 = (o1 < 0) ? 0 : n1 - 1;
-    o1 = 0;
-  }
-  if (o2 != 0 && nb_gid(m, 1 + 3*(o2 + 1) + 9) < 0) {
-    a2 = (o2 < 0) ? 0 : n2 - 1;
-    o2 = 0;
-  }
-  if (o3 != 0 && nb_gid(m, 1 + 3 + 9*(o3 + 1)) < 0) {
-    a3 = (o3 < 0) ? 0 : n3 - 1;
-    o3 = 0;
-  }
-  mt = nb_gid(m, (o1 + 1) + 3*(o2 + 1) + 9*(o3 + 1)) - gids;
-  t1 = a1 - o1*n1;
-  t2 = a2 - o2*n2;
-  t3 = a3 - o3*n3;
-}
-}  // namespace
-
-//! Before the trace: each ghost cell of chi_rayt takes the opacity of the cell it stands
-//! for, so a beam reads the opacity of every cell it overlaps
 void RayTracing::FillOpacityGhosts() {
   const auto &indcs = pmy_pack_->pmesh->mb_indcs;
-  const int n1 = indcs.nx1, n2 = indcs.nx2, n3 = indcs.nx3;
-  const int nmb = pmy_pack_->nmb_thispack, gids = pmy_pack_->gids;
-  const int ng = ngroup;
-  auto chi = chi_rayt.a;
-  auto nb = nb_gid;
-  par_for("rayt_chi_ghosts", DevExeSpace(), 0, nmb - 1, 0, n3 + 1, 0, n2 + 1, 0, n1 + 1,
-  KOKKOS_LAMBDA(int m, int k, int j, int i) {
-    const int a1 = i - 1, a2 = j - 1, a3 = k - 1;
-    if (Offset(a1, 0, n1) == 0 && Offset(a2, 0, n2) == 0 && Offset(a3, 0, n3) == 0) {
-      return;
-    }
-    int mt, t1, t2, t3;
-    GhostTarget(nb, gids, m, a1, a2, a3, n1, n2, n3, mt, t1, t2, t3);
-    for (int f = 0; f < ng; ++f) chi(m, k, j, i, f) = chi(mt, t3 + 1, t2 + 1, t1 + 1, f);
-  });
+  ray_tracing::FillOpacityGhosts(chi_rayt.a, nb_gid, pmy_pack_->gids,
+                                 pmy_pack_->nmb_thispack, indcs.nx1, indcs.nx2,
+                                 indcs.nx3, ngroup);
 }
 
-//! After the trace: what the beams deposited in the ghost layer is added into the cells
-//! it stands for, then zeroed (Tigris BeamGhostExchange::AddMoments)
 void RayTracing::AddGhostDeposits() {
   if (rad_mom.ng == 0) return;
   const auto &indcs = pmy_pack_->pmesh->mb_indcs;
-  const int n1 = indcs.nx1, n2 = indcs.nx2, n3 = indcs.nx3;
-  const int nmb = pmy_pack_->nmb_thispack, gids = pmy_pack_->gids;
-  const int ng = ngroup;
-  auto rad = rad_mom.a;
-  auto nb = nb_gid;
-  par_for("rayt_rad_ghosts", DevExeSpace(), 0, nmb - 1, 0, n3 + 1, 0, n2 + 1, 0, n1 + 1,
-  KOKKOS_LAMBDA(int m, int k, int j, int i) {
-    const int a1 = i - 1, a2 = j - 1, a3 = k - 1;
-    if (Offset(a1, 0, n1) == 0 && Offset(a2, 0, n2) == 0 && Offset(a3, 0, n3) == 0) {
-      return;
-    }
-    int mt, t1, t2, t3;
-    GhostTarget(nb, gids, m, a1, a2, a3, n1, n2, n3, mt, t1, t2, t3);
-    for (int f = 0; f < ng; ++f) {
-      for (int q = 0; q < NRAD_MOM; ++q) {
-        const Real v = rad(m, k, j, i, f, q);
-        if (v != 0.0) Kokkos::atomic_add(&rad(mt, t3 + 1, t2 + 1, t1 + 1, f, q), v);
-        rad(m, k, j, i, f, q) = 0.0;
-      }
-    }
-  });
+  ray_tracing::AddGhostDeposits(rad_mom.a, nb_gid, pmy_pack_->gids,
+                                pmy_pack_->nmb_thispack, indcs.nx1, indcs.nx2, indcs.nx3,
+                                ngroup);
 }
 
 void RayTracing::ComputeBudget() {
@@ -395,7 +334,7 @@ void RayTracing::ComputeBudget() {
 }
 
 TaskStatus RayTracing::Prepare(Driver *pdrive, int stage) {
-  PrepareFields();
+  PrepareFields(stage == 0);
   return TaskStatus::complete;
 }
 
@@ -406,7 +345,10 @@ TaskStatus RayTracing::Trace(Driver *pdrive, int stage) {
 }
 
 TaskStatus RayTracing::Finish(Driver *pdrive, int stage) {
-  if (src_list.empty()) return TaskStatus::complete;
+  if (src_list.empty()) {
+    for (auto *v : {&lum_emit, &lum_esc, &lum_abs, &lum_lost}) v->assign(ngroup, 0.0);
+    return TaskStatus::complete;
+  }
   ComputeBudget();
   return TaskStatus::complete;
 }

@@ -149,8 +149,8 @@ void ProblemGenerator::RaytPoint(ParameterInput *pin, const bool restart) {
         src.x1 = cx + r*st*std::cos(phi);
         src.x2 = cy + r*st*std::sin(phi);
         src.x3 = cz + r*ct;
-        if (src.x1 >= ms.x1min && src.x1 <= ms.x1max && src.x2 >= ms.x2min &&
-            src.x2 <= ms.x2max && src.x3 >= ms.x3min && src.x3 <= ms.x3max) {
+        if (src.x1 >= ms.x1min && src.x1 < ms.x1max && src.x2 >= ms.x2min &&
+            src.x2 < ms.x2max && src.x3 >= ms.x3min && src.x3 < ms.x3max) {
           prayt->AddPointSourceRadiator(src);
           ++nadded;
         }

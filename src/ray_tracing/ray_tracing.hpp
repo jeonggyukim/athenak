@@ -103,8 +103,9 @@ class RayTracing {
   TaskStatus Finish(Driver *pdrive, int stage);
 
   //! Zero rad_mom, fill chi_rayt and its ghost layer, copy the sources to the device,
-  //! draw the rotation of this trace
-  void PrepareFields();
+  //! draw the rotation of this trace; the trace at initialization (initial = true) draws
+  //! from its own key, so trace n of cycle c draws (rseed, c, n) with or without restarts
+  void PrepareFields(bool initial = false);
   //! Add the ghost layer of rad_mom into the cells it stands for and zero it
   void AddGhostDeposits();
   //! Fill the ghost layer of chi_rayt from the cells it stands for (public, not private:

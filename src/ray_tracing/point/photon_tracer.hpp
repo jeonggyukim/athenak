@@ -60,10 +60,11 @@ constexpr DepositMode DEPOSIT_MODE = SERIAL_DEVICE ? DepositMode::plain
 //! Highest HEALPix level a photon may reach (Tigris MAX_HEALPIX_LEVEL)
 constexpr int MAX_HEALPIX_LEVEL = 25;
 
-//! N sums reduced over photons
+//! N sums reduced over photons, in double in every build: the photon counts among them
+//! size the split buffer and must stay exact (a float count is inexact above 2^24)
 template <int N>
 struct RaytSums {
-  Real v[N];
+  double v[N];
   KOKKOS_INLINE_FUNCTION RaytSums() {
     for (int n = 0; n < N; ++n) v[n] = 0.0;
   }
@@ -182,9 +183,10 @@ void PhotonTracer<NGROUP>::Trace(DepositMode mode, bool timed) {
           "photons would split beyond HEALPix level " +
           std::to_string(MAX_HEALPIX_LEVEL));
     }
-    if (st.nsplit >= (std::int64_t{1} << 29)) {
+    // 4 children each, and Split allocates 25% more, below 2^31
+    if (st.nsplit >= (std::int64_t{1} << 28)) {
       photon_tracer_detail::Fatal(__FILE__, __LINE__,
-          "2^31 or more photons in one round");
+          "2^30 or more photons in one round");
     }
     if (st.nsplit > 0) {
       timer.reset();
@@ -230,7 +232,7 @@ void PhotonTracer<NGROUP>::Inject() {
   auto a = a_;
   auto src_gid = prayt_->src_gid;
   auto src_lum = prayt_->src_lum;
-  const Real npix_inv = 1.0/static_cast<Real>(npix);
+  const Real npix_real = static_cast<Real>(npix);
   // photon q of a source is pixel k + nc b of base pixel l, with q = (12 b + l) nc + k
   // (Tigris PhotonTracer::Inject)
   const std::int64_t nsub = npix/12;
@@ -244,7 +246,7 @@ void PhotonTracer<NGROUP>::Inject() {
     a.gid(p) = src_gid(s);
     a.src_id(p) = s;
     a.dist(p) = 0.0;
-    for (int f = 0; f < NGROUP; ++f) a.lum(f, p) = src_lum(s, f)*npix_inv;
+    for (int f = 0; f < NGROUP; ++f) a.lum(f, p) = src_lum(s, f)/npix_real;
     a.fate(p) = PhotonFate::Escape;
   });
 }
