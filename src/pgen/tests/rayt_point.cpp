@@ -162,7 +162,7 @@ void RaytPointFinal(ParameterInput *pin, Mesh *pm) {
   const int ntrace = ntrace_timing;
   if (ntrace <= 0) return;
   Kokkos::Timer timer;
-  double t_prep = 0.0, t_inject = 0.0, t_trav = 0.0;
+  double t_prep = 0.0, t_inject = 0.0, t_trav = 0.0, t_budget = 0.0;
   for (int n = 0; n < ntrace; ++n) {
     Kokkos::fence();
     timer.reset();
@@ -177,6 +177,10 @@ void RaytPointFinal(ParameterInput *pin, Mesh *pm) {
     prayt->ptracer->Traverse();
     Kokkos::fence();
     t_trav += timer.seconds();
+    timer.reset();
+    prayt->ComputeBudget();
+    Kokkos::fence();
+    t_budget += timer.seconds();
   }
   const double nphot = static_cast<double>(prayt->ptracer->NumPhotons());
   const double ncross = prayt->ptracer->FaceCrossings();
@@ -184,14 +188,15 @@ void RaytPointFinal(ParameterInput *pin, Mesh *pm) {
   t_prep /= ntrace;
   t_inject /= ntrace;
   t_trav /= ntrace;
+  t_budget /= ntrace;
+  const double t_tot = t_prep + t_inject + t_trav + t_budget;
   std::printf("rayt_point timing over %d traces: photons %.0f, face crossings %.6e, "
               "cells %.0f\n", ntrace, nphot, ncross, ncell);
   std::printf("rayt_point timing per trace [s]: prepare %.6e inject %.6e "
-              "traverse %.6e total %.6e\n", t_prep, t_inject, t_trav,
-              t_prep + t_inject + t_trav);
+              "traverse %.6e budget %.6e total %.6e\n", t_prep, t_inject, t_trav,
+              t_budget, t_tot);
   std::printf("rayt_point throughput: %.6e photons/s, %.6e face crossings/s, "
-              "%.6e cell-updates/s\n", nphot/t_trav, ncross/t_trav,
-              ncell/(t_prep + t_inject + t_trav));
+              "%.6e cell-updates/s\n", nphot/t_trav, ncross/t_trav, ncell/t_tot);
 }
 
 }  // namespace
