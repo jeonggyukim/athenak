@@ -337,6 +337,12 @@ void Driver::Initialize(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool re
     pmesh->NewTimeStep(tlim);
   }
 
+  // Ray tracing of the initial state, so the first outputs and cycle see the radiation
+  // (Tigris traces in Mesh::Initialize)
+  if (pmesh->pmb_pack->prayt != nullptr) {
+    ExecuteTaskList(pmesh, "ray_tracing", 1);
+  }
+
   //---- Step 3.  Cycle through output Types and load data / write files.
   if (!res_flag) { // only write outputs at the beginning of the run
     for (auto &out : pout->pout_list) {

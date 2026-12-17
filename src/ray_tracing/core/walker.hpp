@@ -6,52 +6,32 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file walker.hpp
-//! \brief Cell walk along a ray (Amanatides & Woo 1987) in block-local cell units: cell
-//!        (i, j, k) holds the points with i <= x < i+1, j <= y < j+1, k <= z < k+1.
+//! \brief Cell walk along a ray from a point source, in mesh cell units: cell (i, j, k)
+//!        holds the points with i <= x < i+1, j <= y < j+1, k <= z < k+1, counted from
+//!        the lower corner of the mesh, so the walk is the same in every MeshBlock.
 //!
-//!   Every lane of a warp runs the same instructions: the axis of the next face crossing
-//!   is picked with selects, not branches, and the state is scalars, since an array
-//!   indexed at run time would go to local memory on a GPU.
+//!   The distance to the next face on each axis is measured from the source,
+//!   |(x_face - x_src)/n|, as in Tigris, not accumulated from face to face. The axis of
+//!   the next crossing is picked with selects, not branches, and the state is scalars,
+//!   since an array indexed at run time would go to local memory on a GPU. Directions
+//!   have no zero component (ClampDirection).
 
 #include "athena.hpp"
 
 namespace ray_tracing {
 
-//! Path length that stands for "never" on an axis the ray does not move along
-constexpr Real NEVER = static_cast<Real>(1.0e30);
-
 struct CellWalk {
-  int i, j, k;         // current cell
-  int si, sj, sk;      // index step at a crossing, +1 or -1
-  Real tx, ty, tz;     // path length from the start to the next x, y, z face
-  Real dtx, dty, dtz;  // path length across one cell along x, y, z
+  int i, j, k;           // current cell, mesh index
+  int si, sj, sk;        // index step at a crossing, +1 or -1
+  Real xs, ys, zs;       // source position
+  Real inx, iny, inz;    // 1/n on each axis
+  Real tx, ty, tz;       // distance from the source to the next x, y, z face
 };
 
-//! Walk from (x, y, z), in cell units, with unit direction (nx, ny, nz), in the given
-//! cell (i, j, k), which must contain the point. Restarting a walk from a stored cell
-//! uses this form: a point on a face would otherwise belong to either cell by round-off.
+//! Distance from the source at xs to the face at index f along an axis with 1/n = inv_n
 KOKKOS_INLINE_FUNCTION
-CellWalk WalkFromCell(int i, int j, int k, Real x, Real y, Real z,
-                      Real nx, Real ny, Real nz) {
-  CellWalk w;
-  w.i = i;
-  w.j = j;
-  w.k = k;
-  w.si = (nx > 0.0) ? 1 : -1;
-  w.sj = (ny > 0.0) ? 1 : -1;
-  w.sk = (nz > 0.0) ? 1 : -1;
-  // next face: i+1 when moving up, i when moving down
-  const Real fx = static_cast<Real>(i + ((nx > 0.0) ? 1 : 0));
-  const Real fy = static_cast<Real>(j + ((ny > 0.0) ? 1 : 0));
-  const Real fz = static_cast<Real>(k + ((nz > 0.0) ? 1 : 0));
-  // a point a round-off past the face it is about to cross gives 0, not a negative length
-  w.tx = (nx != 0.0) ? Kokkos::fmax((fx - x)/nx, 0.0) : NEVER;
-  w.ty = (ny != 0.0) ? Kokkos::fmax((fy - y)/ny, 0.0) : NEVER;
-  w.tz = (nz != 0.0) ? Kokkos::fmax((fz - z)/nz, 0.0) : NEVER;
-  w.dtx = (nx != 0.0) ? 1.0/Kokkos::fabs(nx) : NEVER;
-  w.dty = (ny != 0.0) ? 1.0/Kokkos::fabs(ny) : NEVER;
-  w.dtz = (nz != 0.0) ? 1.0/Kokkos::fabs(nz) : NEVER;
-  return w;
+Real FaceDistance(int f, Real xs, Real inv_n) {
+  return Kokkos::fabs((static_cast<Real>(f) - xs)*inv_n);
 }
 
 //! Cell the ray enters from x along one axis: the cell below a face when moving down, so
@@ -62,16 +42,39 @@ int EntryCell(Real x, Real n) {
                    : static_cast<int>(Kokkos::floor(x));
 }
 
-//! Walk that starts at (x, y, z), in cell units, with unit direction (nx, ny, nz)
+//! Walk of the ray from the source at (xs, ys, zs) with unit direction (nx, ny, nz),
+//! starting at distance d from the source (all lengths in cell widths)
 KOKKOS_INLINE_FUNCTION
-CellWalk StartWalk(Real x, Real y, Real z, Real nx, Real ny, Real nz) {
-  return WalkFromCell(EntryCell(x, nx), EntryCell(y, ny), EntryCell(z, nz), x, y, z,
-                      nx, ny, nz);
+CellWalk StartWalk(Real xs, Real ys, Real zs, Real d, Real nx, Real ny, Real nz) {
+  CellWalk w;
+  w.xs = xs;
+  w.ys = ys;
+  w.zs = zs;
+  w.si = (nx > 0.0) ? 1 : -1;
+  w.sj = (ny > 0.0) ? 1 : -1;
+  w.sk = (nz > 0.0) ? 1 : -1;
+  w.i = EntryCell(xs + d*nx, nx);
+  w.j = EntryCell(ys + d*ny, ny);
+  w.k = EntryCell(zs + d*nz, nz);
+  w.inx = 1.0/nx;
+  w.iny = 1.0/ny;
+  w.inz = 1.0/nz;
+  // next face: i+1 when moving up, i when moving down
+  w.tx = FaceDistance(w.i + ((w.si > 0) ? 1 : 0), xs, w.inx);
+  w.ty = FaceDistance(w.j + ((w.sj > 0) ? 1 : 0), ys, w.iny);
+  w.tz = FaceDistance(w.k + ((w.sk > 0) ? 1 : 0), zs, w.inz);
+  return w;
 }
 
-//! Cross the nearest face into the next cell; returns the path length from the start to
-//! that face, so the segment in the cell just left is the difference from the previous
-//! return value (0 for the first cell)
+//! Distance from the source to the nearest face ahead
+KOKKOS_INLINE_FUNCTION
+Real NextFace(const CellWalk &w) {
+  return Kokkos::fmin(w.tx, Kokkos::fmin(w.ty, w.tz));
+}
+
+//! Cross the nearest face into the next cell, one axis at a time (an edge or corner is
+//! two or three crossings with nothing between); returns the distance from the source to
+//! that face
 KOKKOS_INLINE_FUNCTION
 Real NextCell(CellWalk &w) {
   const bool cx = (w.tx <= w.ty) && (w.tx <= w.tz);
@@ -81,16 +84,16 @@ Real NextCell(CellWalk &w) {
   w.i += cx ? w.si : 0;
   w.j += cy ? w.sj : 0;
   w.k += cz ? w.sk : 0;
-  w.tx += cx ? w.dtx : 0.0;
-  w.ty += cy ? w.dty : 0.0;
-  w.tz += cz ? w.dtz : 0.0;
+  if (cx) w.tx = FaceDistance(w.i + ((w.si > 0) ? 1 : 0), w.xs, w.inx);
+  if (cy) w.ty = FaceDistance(w.j + ((w.sj > 0) ? 1 : 0), w.ys, w.iny);
+  if (cz) w.tz = FaceDistance(w.k + ((w.sk > 0) ? 1 : 0), w.zs, w.inz);
   return t;
 }
 
-//! Whether the current cell lies in [0, nx1) x [0, nx2) x [0, nx3)
+//! -1, 0 or +1: whether index i lies below, in, or above [lo, lo + n)
 KOKKOS_INLINE_FUNCTION
-bool InBlock(const CellWalk &w, int nx1, int nx2, int nx3) {
-  return (w.i >= 0) & (w.i < nx1) & (w.j >= 0) & (w.j < nx2) & (w.k >= 0) & (w.k < nx3);
+int Offset(int i, int lo, int n) {
+  return (i < lo) ? -1 : ((i >= lo + n) ? 1 : 0);
 }
 
 }  // namespace ray_tracing
