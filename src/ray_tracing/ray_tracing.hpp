@@ -107,6 +107,9 @@ class RayTracing {
   void PrepareFields();
   //! Add the ghost layer of rad_mom into the cells it stands for and zero it
   void AddGhostDeposits();
+  //! Fill the ghost layer of chi_rayt from the cells it stands for (public, not private:
+  //! CUDA lambdas cannot be defined in private member functions)
+  void FillOpacityGhosts();
   //! L_abs = sum of 4 pi chi J V over the active cells, and the photon budget
   void ComputeBudget();
   //! Distance from the source, in cell widths, at which photons of level lev split
@@ -118,7 +121,6 @@ class RayTracing {
   MeshBlockPack *const pmy_pack_;
   RayTracingOpacityFunc UpdateOpacity_ = nullptr;   // without one, chi_rayt stays zero
   int last_cycle_ = -1, ntrace_cycle_ = 0;          // traces in the current cycle
-  void FillOpacityGhosts();
   void SetBlockTables();
 };
 
