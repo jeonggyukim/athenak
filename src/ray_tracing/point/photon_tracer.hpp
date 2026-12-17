@@ -178,13 +178,15 @@ void PhotonTracer<NGROUP>::TraverseWith(Real rskip) {
         const Real dtau = static_cast<Real>(chi_rayt(m, k, j, i, f))*dx*ell;
         const Real lg = lum[f]*OneMinusExpNegOverX(dtau);
         const Real dj = lg*wgt;
+        // plain if, not if constexpr: nvcc does not let an extended lambda first
+        // capture a variable inside if constexpr; MODE is a constant either way
         if (d + t1*dx < rskip) {
-        } else if constexpr (MODE == DepositMode::atomic) {
+        } else if (MODE == DepositMode::atomic) {
           Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IJ), dj);
           Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHX), nx*dj);
           Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHY), ny*dj);
           Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHZ), nz*dj);
-        } else if constexpr (MODE == DepositMode::plain) {
+        } else if (MODE == DepositMode::plain) {
           rad_mom(m, k, j, i, f, IJ) += dj;
           rad_mom(m, k, j, i, f, IHX) += nx*dj;
           rad_mom(m, k, j, i, f, IHY) += ny*dj;
