@@ -33,6 +33,7 @@
 #include "meshblock_pack.hpp"
 #include "chemistry/chemistry.hpp"
 #include "chemistry2/chemistry2.hpp"
+#include "ray_tracing/ray_tracing.hpp"
 #include "gravity/gravity.hpp"
 
 //----------------------------------------------------------------------------------------
@@ -49,6 +50,7 @@ MeshBlockPack::MeshBlockPack(Mesh *pm, int igids, int igide) :
   tl_map.insert(std::make_pair("before_stagen",std::make_shared<TaskList>()));
   tl_map.insert(std::make_pair("stagen",std::make_shared<TaskList>()));
   tl_map.insert(std::make_pair("after_stagen",std::make_shared<TaskList>()));
+  tl_map.insert(std::make_pair("ray_tracing",std::make_shared<TaskList>()));
 }
 
 //----------------------------------------------------------------------------------------
@@ -57,6 +59,7 @@ MeshBlockPack::MeshBlockPack(Mesh *pm, int igids, int igide) :
 MeshBlockPack::~MeshBlockPack() {
   if (pchemistry  != nullptr) {delete pchemistry;}
   if (pchemistry2 != nullptr) {delete pchemistry2;}
+  if (prayt  != nullptr) {delete prayt;}
   if (ppart  != nullptr) {delete ppart;}
   if (pnr    != nullptr) {delete pnr;}
   if (pdyngr != nullptr) {delete pdyngr;}
@@ -242,6 +245,14 @@ void MeshBlockPack::AddPhysics(ParameterInput *pin) {
     nphysics++;
   } else {
     ppart = nullptr;
+  }
+
+  // Ray tracing: its own "ray_tracing" task list, run before chemistry2 reads the bands
+  if (pin->DoesBlockExist("ray_tracing")) {
+    prayt = new ray_tracing::RayTracing(this, pin);
+    prayt->AssembleTasks(tl_map);
+  } else {
+    prayt = nullptr;
   }
 
   // (10) Chemistry

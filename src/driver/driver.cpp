@@ -410,6 +410,8 @@ void Driver::Execute(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool wdfla
         ExecuteTaskList(pmesh, "after_stagen", stage);
       }
 
+      // Ray tracing on the updated state, before the operator-split work that uses it
+      ExecuteTaskList(pmesh, "ray_tracing", 1);
       // Work after time integrator indicated by "1" in stage
       ExecuteTaskList(pmesh, "after_timeintegrator", 1);
       // Work outside of TaskLists:

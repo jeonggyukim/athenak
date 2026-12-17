@@ -37,6 +37,7 @@ namespace particles {class Particles;}
 namespace units {class Units;}
 namespace chemistry {class Chemistry;}
 namespace chemistry2 {class Chemistry2;}
+namespace ray_tracing {class RayTracing;}
 namespace gravity {class Gravity;}
 
 //----------------------------------------------------------------------------------------
@@ -79,6 +80,7 @@ class MeshBlockPack {
   particles::Particles *ppart=nullptr;
   chemistry::Chemistry *pchemistry=nullptr;
   chemistry2::Chemistry2 *pchemistry2=nullptr;
+  ray_tracing::RayTracing *prayt=nullptr;
   gravity::Gravity *pgrav=nullptr;
 
 
