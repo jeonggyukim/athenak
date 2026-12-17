@@ -22,6 +22,7 @@
 #include "mhd/mhd.hpp"
 #include "z4c/z4c.hpp"
 #include "coordinates/adm.hpp"
+#include "ray_tracing/ray_tracing.hpp"
 #include "outputs.hpp"
 
 //----------------------------------------------------------------------------------------
@@ -43,6 +44,16 @@ HistoryOutput::HistoryOutput(ParameterInput *pin, Mesh *pm, OutputParameters op)
     }
     if (pm->pgen->user_hist) {
       hist_data.emplace_back(PhysicsModule::UserDefined);
+    }
+    // luminosity budget of the ray tracer: five columns per band
+    if (pm->pmb_pack->prayt != nullptr) {
+      if (5*pm->pmb_pack->prayt->ngroup > NHISTORY_VARIABLES) {
+        std::cout << "### FATAL ERROR in " << __FILE__ << " at line " << __LINE__
+                  << std::endl << "The .ray_tracing.hst output holds at most "
+                  << NHISTORY_VARIABLES/5 << " bands" << std::endl;
+        exit(EXIT_FAILURE);
+      }
+      hist_data.emplace_back(PhysicsModule::RayTracing);
     }
   }
 
@@ -66,7 +77,36 @@ void HistoryOutput::LoadOutputData(Mesh *pm) {
       LoadZ4cHistoryData(&data, pm);
     } else if (data.physics == PhysicsModule::UserDefined) {
       (pm->pgen->user_hist_func)(&data, pm);
+    } else if (data.physics == PhysicsModule::RayTracing) {
+      LoadRayTracingHistoryData(&data, pm);
     }
+  }
+}
+
+//----------------------------------------------------------------------------------------
+//! \fn void HistoryOutput::LoadRayTracingHistoryData()
+//! \brief Luminosity budget of the last trace in each band b, summed over this rank:
+//! emitted Lemit_b, escaped Lesc_b, absorbed Labs_b, lost below the termination threshold
+//! Llost_b, and closure_b = (Lemit_b - Lesc_b - Labs_b - Llost_b)/Lemit_b
+
+void HistoryOutput::LoadRayTracingHistoryData(HistoryData *pdata, Mesh *pm) {
+  const ray_tracing::RayTracing *prayt = pm->pmb_pack->prayt;
+  const int ng = prayt->ngroup;
+  pdata->nhist = 5*ng;
+  for (int f = 0; f < ng; ++f) {
+    const std::string b = std::to_string(f);
+    const Real emit = prayt->lum_emit[f], esc = prayt->lum_esc[f];
+    const Real absorbed = prayt->lum_abs[f], lost = prayt->lum_lost[f];
+    pdata->label[5*f] = "Lemit_" + b;
+    pdata->label[5*f + 1] = "Lesc_" + b;
+    pdata->label[5*f + 2] = "Labs_" + b;
+    pdata->label[5*f + 3] = "Llost_" + b;
+    pdata->label[5*f + 4] = "closure_" + b;
+    pdata->hdata[5*f] = emit;
+    pdata->hdata[5*f + 1] = esc;
+    pdata->hdata[5*f + 2] = absorbed;
+    pdata->hdata[5*f + 3] = lost;
+    pdata->hdata[5*f + 4] = (emit > 0.0) ? (emit - esc - absorbed - lost)/emit : 0.0;
   }
 }
 
@@ -409,6 +449,9 @@ void HistoryOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
           fname.append(".z4c");
         case PhysicsModule::UserDefined:
           fname.append(".user");
+          break;
+        case PhysicsModule::RayTracing:
+          fname.append(".ray_tracing");
           break;
         default:
           break;
