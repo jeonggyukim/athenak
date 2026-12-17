@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 #include "athena.hpp"
@@ -28,9 +29,17 @@
 
 namespace ray_tracing {
 
-//! How a crossing adds to rad_mom. Only atomic is correct when photons run in
-//! parallel; plain and none exist to time the cost of the atomics and of the deposit.
+//! How a crossing adds to rad_mom. Atomic is needed when photons run in parallel; plain
+//! is correct when one thread runs them all (Kokkos Serial). None skips the deposit and
+//! exists only to time the walk.
 enum class DepositMode {atomic, plain, none};
+
+#if defined(KOKKOS_ENABLE_SERIAL)
+constexpr bool SERIAL_DEVICE = std::is_same_v<DevExeSpace, Kokkos::Serial>;
+#else
+constexpr bool SERIAL_DEVICE = false;
+#endif
+constexpr DepositMode DEPOSIT = SERIAL_DEVICE ? DepositMode::plain : DepositMode::atomic;
 
 //! The interface RayTracing calls, independent of the number of bands
 class PhotonTracerBase {
@@ -66,7 +75,7 @@ class PhotonTracer : public PhotonTracerBase {
   std::int64_t NumPhotons() const override {return nphot_;}
   // public, not private: CUDA lambdas cannot be defined in private member functions
   void Inject() override;
-  void Traverse() override {TraverseWith<DepositMode::atomic>();}
+  void Traverse() override {TraverseWith<DEPOSIT>();}
   void TraverseTiming(DepositMode mode) override {
     switch (mode) {
       case DepositMode::atomic: TraverseWith<DepositMode::atomic>(); break;
