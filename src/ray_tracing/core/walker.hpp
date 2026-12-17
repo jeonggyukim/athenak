@@ -27,27 +27,46 @@ struct CellWalk {
   Real dtx, dty, dtz;  // path length across one cell along x, y, z
 };
 
-//! Walk that starts at (x, y, z), in cell units, with unit direction (nx, ny, nz)
+//! Walk from (x, y, z), in cell units, with unit direction (nx, ny, nz), in the given
+//! cell (i, j, k), which must contain the point. Restarting a walk from a stored cell
+//! uses this form: a point on a face would otherwise belong to either cell by round-off.
 KOKKOS_INLINE_FUNCTION
-CellWalk StartWalk(Real x, Real y, Real z, Real nx, Real ny, Real nz) {
+CellWalk WalkFromCell(int i, int j, int k, Real x, Real y, Real z,
+                      Real nx, Real ny, Real nz) {
   CellWalk w;
-  w.i = static_cast<int>(Kokkos::floor(x));
-  w.j = static_cast<int>(Kokkos::floor(y));
-  w.k = static_cast<int>(Kokkos::floor(z));
+  w.i = i;
+  w.j = j;
+  w.k = k;
   w.si = (nx > 0.0) ? 1 : -1;
   w.sj = (ny > 0.0) ? 1 : -1;
   w.sk = (nz > 0.0) ? 1 : -1;
   // next face: i+1 when moving up, i when moving down
-  const Real fx = static_cast<Real>(w.i + ((nx > 0.0) ? 1 : 0));
-  const Real fy = static_cast<Real>(w.j + ((ny > 0.0) ? 1 : 0));
-  const Real fz = static_cast<Real>(w.k + ((nz > 0.0) ? 1 : 0));
-  w.tx = (nx != 0.0) ? (fx - x)/nx : NEVER;
-  w.ty = (ny != 0.0) ? (fy - y)/ny : NEVER;
-  w.tz = (nz != 0.0) ? (fz - z)/nz : NEVER;
+  const Real fx = static_cast<Real>(i + ((nx > 0.0) ? 1 : 0));
+  const Real fy = static_cast<Real>(j + ((ny > 0.0) ? 1 : 0));
+  const Real fz = static_cast<Real>(k + ((nz > 0.0) ? 1 : 0));
+  // a point a round-off past the face it is about to cross gives 0, not a negative length
+  w.tx = (nx != 0.0) ? Kokkos::fmax((fx - x)/nx, 0.0) : NEVER;
+  w.ty = (ny != 0.0) ? Kokkos::fmax((fy - y)/ny, 0.0) : NEVER;
+  w.tz = (nz != 0.0) ? Kokkos::fmax((fz - z)/nz, 0.0) : NEVER;
   w.dtx = (nx != 0.0) ? 1.0/Kokkos::fabs(nx) : NEVER;
   w.dty = (ny != 0.0) ? 1.0/Kokkos::fabs(ny) : NEVER;
   w.dtz = (nz != 0.0) ? 1.0/Kokkos::fabs(nz) : NEVER;
   return w;
+}
+
+//! Cell the ray enters from x along one axis: the cell below a face when moving down, so
+//! a start on a face or a corner makes no zero-length crossing
+KOKKOS_INLINE_FUNCTION
+int EntryCell(Real x, Real n) {
+  return (n < 0.0) ? static_cast<int>(Kokkos::ceil(x)) - 1
+                   : static_cast<int>(Kokkos::floor(x));
+}
+
+//! Walk that starts at (x, y, z), in cell units, with unit direction (nx, ny, nz)
+KOKKOS_INLINE_FUNCTION
+CellWalk StartWalk(Real x, Real y, Real z, Real nx, Real ny, Real nz) {
+  return WalkFromCell(EntryCell(x, nx), EntryCell(y, ny), EntryCell(z, nz), x, y, z,
+                      nx, ny, nz);
 }
 
 //! Cross the nearest face into the next cell; returns the path length from the start to
