@@ -29,6 +29,7 @@
 #include "srcterms/srcterms.hpp"
 #include "srcterms/turb_driver.hpp"
 #include "gravity/gravity.hpp"
+#include "ray_tracing/ray_tracing.hpp"
 #include "outputs.hpp"
 #include "chemistry/chemistry.hpp"
 #include "chemistry2/chemistry2.hpp"
@@ -176,6 +177,13 @@ BaseTypeOutput::BaseTypeOutput(ParameterInput *pin, Mesh *pm, OutputParameters o
        << "Output of gravity potential requested in <output> block '"
        << out_params.block_name << "' but gravity object not constructed."
        << std::endl << "Input file is likely missing a <gravity> block" << std::endl;
+    exit(EXIT_FAILURE);
+  }
+  if ((ivar>=154) && (ivar<157) && (pm->pmb_pack->prayt == nullptr)) {
+    std::cout << "### FATAL ERROR in " << __FILE__ << " at line " << __LINE__ << std::endl
+       << "Output of ray tracing band moments requested in <output> block '"
+       << out_params.block_name << "' but no RayTracing object constructed."
+       << std::endl << "Input file is likely missing a <rayt_point> block" << std::endl;
     exit(EXIT_FAILURE);
   }
 
@@ -678,6 +686,28 @@ BaseTypeOutput::BaseTypeOutput(ParameterInput *pin, Mesh *pm, OutputParameters o
     // gravity potential
     if (variable.compare("grav_phi") == 0) {
       outvars.emplace_back("grav_phi",0,&(pm->pmb_pack->pgrav->phi));
+    }
+
+    // ray tracing band moments, copied into derived_var: J of each band, then H of each
+    // band, components 1-3
+    if (variable.compare("rayt_J") == 0 || variable.compare("rayt_H") == 0 ||
+        variable.compare("rayt") == 0) {
+      const int ngroup = pm->pmb_pack->prayt->ngroup;
+      out_params.contains_derived = true;
+      if (variable.compare("rayt_H") != 0) {
+        for (int f = 0; f < ngroup; ++f) {
+          outvars.emplace_back("Jrad" + std::to_string(f), out_params.n_derived++,
+                               &(derived_var));
+        }
+      }
+      if (variable.compare("rayt_J") != 0) {
+        for (int f = 0; f < ngroup; ++f) {
+          for (int c = 1; c <= 3; ++c) {
+            outvars.emplace_back("Hrad" + std::to_string(f) + "_" + std::to_string(c),
+                                 out_params.n_derived++, &(derived_var));
+          }
+        }
+      }
     }
 
     // ADM variables, excluding gauge

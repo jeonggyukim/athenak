@@ -29,6 +29,7 @@
 #include "radiation/radiation.hpp"
 #include "radiation/radiation_tetrad.hpp"
 #include "particles/particles.hpp"
+#include "ray_tracing/ray_tracing.hpp"
 #include "outputs.hpp"
 #include "utils/current.hpp"
 
@@ -1251,6 +1252,32 @@ void BaseTypeOutput::ComputeDerivedVariable(std::string name, Mesh *pm) {
         }
       }
     });
+  }
+
+  // ray tracing band moments: J of each band, then H of each band, components 1-3; ghost
+  // cells stay zero
+  if (name.compare("rayt_J") == 0 || name.compare("rayt_H") == 0 ||
+      name.compare("rayt") == 0) {
+    if (derived_var.extent(4) <= 1)
+      Kokkos::realloc(derived_var, nmb_alloc, n_dv, n3, n2, n1);
+    auto dv = derived_var;
+    auto rad = pm->pmb_pack->prayt->rad_mom;
+    const int ngroup = pm->pmb_pack->prayt->ngroup;
+    const bool out_j = (name.compare("rayt_H") != 0);
+    const bool out_h = (name.compare("rayt_J") != 0);
+    const int i0 = i_dv, i0_h = i_dv + (out_j ? ngroup : 0);
+    par_for("rayt_moments", DevExeSpace(), 0, (nmb-1), ks, ke, js, je, is, ie,
+    KOKKOS_LAMBDA(int m, int k, int j, int i) {
+      for (int f = 0; f < ngroup; ++f) {
+        if (out_j) dv(m, i0 + f, k, j, i) = rad(m, k, j, i, f, ray_tracing::IJ);
+        if (out_h) {
+          for (int c = 0; c < 3; ++c) {
+            dv(m, i0_h + 3*f + c, k, j, i) = rad(m, k, j, i, f, ray_tracing::IHX + c);
+          }
+        }
+      }
+    });
+    i_dv += (out_j ? ngroup : 0) + (out_h ? 3*ngroup : 0);
   }
 
   // Particle density binned to mesh.
