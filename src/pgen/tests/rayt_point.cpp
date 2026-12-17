@@ -13,7 +13,8 @@
 //!              cloud_radius, centred at (cloud_x1, cloud_x2, cloud_x3)
 //!
 //!   nsource = 1 puts the source at (source_x1, source_x2, source_x3); nsource = 2 with
-//!   source_sep > 0 puts them at the origin and at (source_sep, 0, 0).
+//!   source_sep > 0 puts them at the origin and at (source_sep, 0, 0); nsource > 2 draws
+//!   them from a Plummer sphere (source_plummer_a_frac, source_seed).
 //!
 //!   At the end of the run the final function prints the luminosity budget per band and
 //!   the photons, crossings and splits of each round, and writes J and H of the whole
@@ -26,6 +27,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -125,8 +127,37 @@ void ProblemGenerator::RaytPoint(ParameterInput *pin, const bool restart) {
       prayt->AddPointSourceRadiator(src);
       src.x1 = sep;
       prayt->AddPointSourceRadiator(src);
+    } else if (nsource > 2) {
+      // positions from a Plummer sphere centred on the box, core radius
+      // source_plummer_a_frac times the x1 extent; draws outside the mesh are repeated
+      // (Tigris rayt_point)
+      auto &ms = pmy_mesh_->mesh_size;
+      const Real a = pin->GetOrAddReal("problem", "source_plummer_a_frac", 0.3)*
+                     (ms.x1max - ms.x1min);
+      const Real cx = 0.5*(ms.x1max + ms.x1min), cy = 0.5*(ms.x2max + ms.x2min);
+      const Real cz = 0.5*(ms.x3max + ms.x3min);
+      std::mt19937_64 rng(static_cast<std::uint64_t>(
+          pin->GetOrAddInteger("problem", "source_seed", 0)));
+      std::uniform_real_distribution<Real> u01(0.0, 1.0), um1p1(-1.0, 1.0),
+                                           uphi(0.0, 2.0*M_PI);
+      int nadded = 0;
+      while (nadded < nsource) {
+        const Real r = a/std::sqrt(std::pow(u01(rng), -2.0/3.0) - 1.0);
+        const Real ct = um1p1(rng);
+        const Real st = std::sqrt(std::fmax(0.0, 1.0 - ct*ct));
+        const Real phi = uphi(rng);
+        src.x1 = cx + r*st*std::cos(phi);
+        src.x2 = cy + r*st*std::sin(phi);
+        src.x3 = cz + r*ct;
+        if (src.x1 >= ms.x1min && src.x1 <= ms.x1max && src.x2 >= ms.x2min &&
+            src.x2 <= ms.x2max && src.x3 >= ms.x3min && src.x3 <= ms.x3max) {
+          prayt->AddPointSourceRadiator(src);
+          ++nadded;
+        }
+      }
     } else {
-      Fatal(__LINE__, "rayt_point takes nsource = 1, or nsource = 2 with source_sep > 0");
+      Fatal(__LINE__, "rayt_point takes nsource = 1, nsource = 2 with source_sep > 0, "
+                      "or nsource > 2 (Plummer sphere)");
     }
     ntrace_timing = pin->GetOrAddInteger("problem", "ntrace_timing", 0);
     pgen_final_func = RaytPointFinal;
