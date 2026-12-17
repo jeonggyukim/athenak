@@ -36,7 +36,7 @@ void FatalError(const char *file, int line, const std::string &msg) {
 RayTracing::RayTracing(MeshBlockPack *ppack, ParameterInput *pin) :
     pmy_pack_(ppack) {
   ngroup = pin->GetOrAddInteger("rayt_point", "ngroup", 3);
-  healpix_lev_min = pin->GetOrAddInteger("rayt_point", "healpix_lev_min", 4);
+  healpix_lev_min = pin->GetOrAddInteger("rayt_point", "healpix_lev_min", 3);
   tau_max = pin->GetOrAddReal("rayt_point", "tau_max", 20.0);
 
   Mesh *pm = ppack->pmesh;

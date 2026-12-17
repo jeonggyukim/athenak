@@ -52,8 +52,9 @@ class PhotonTracerBase {
   //! Every photon from where it is to the MeshBlock edge, or until all its bands are
   //! terminated
   virtual void Traverse() = 0;
-  //! Traverse with the given deposit, for timing only
-  virtual void TraverseTiming(DepositMode mode) = 0;
+  //! Traverse with the given deposit and none within distance rskip of the source, for
+  //! timing only
+  virtual void TraverseTiming(DepositMode mode, Real rskip) = 0;
   //! Luminosity per band carried out of the MeshBlock and lost to termination, summed
   //! over this rank's photons
   virtual void PhotonBudget(std::vector<Real> &esc, std::vector<Real> &lost) = 0;
@@ -75,15 +76,15 @@ class PhotonTracer : public PhotonTracerBase {
   std::int64_t NumPhotons() const override {return nphot_;}
   // public, not private: CUDA lambdas cannot be defined in private member functions
   void Inject() override;
-  void Traverse() override {TraverseWith<DEPOSIT>();}
-  void TraverseTiming(DepositMode mode) override {
+  void Traverse() override {TraverseWith<DEPOSIT>(0.0);}
+  void TraverseTiming(DepositMode mode, Real rskip) override {
     switch (mode) {
-      case DepositMode::atomic: TraverseWith<DepositMode::atomic>(); break;
-      case DepositMode::plain: TraverseWith<DepositMode::plain>(); break;
-      case DepositMode::none: TraverseWith<DepositMode::none>(); break;
+      case DepositMode::atomic: TraverseWith<DepositMode::atomic>(rskip); break;
+      case DepositMode::plain: TraverseWith<DepositMode::plain>(rskip); break;
+      case DepositMode::none: TraverseWith<DepositMode::none>(rskip); break;
     }
   }
-  template <DepositMode MODE> void TraverseWith();
+  template <DepositMode MODE> void TraverseWith(Real rskip);
   void PhotonBudget(std::vector<Real> &esc, std::vector<Real> &lost) override;
   Real FaceCrossings() override;
 
@@ -128,7 +129,7 @@ void PhotonTracer<NGROUP>::Inject() {
 
 template <int NGROUP>
 template <DepositMode MODE>
-void PhotonTracer<NGROUP>::TraverseWith() {
+void PhotonTracer<NGROUP>::TraverseWith(Real rskip) {
   auto buf = buf_;
   auto rad_mom = prayt_->rad_mom;
   auto chi_rayt = prayt_->chi_rayt;
@@ -177,7 +178,8 @@ void PhotonTracer<NGROUP>::TraverseWith() {
         const Real dtau = static_cast<Real>(chi_rayt(m, k, j, i, f))*dx*ell;
         const Real lg = lum[f]*OneMinusExpNegOverX(dtau);
         const Real dj = lg*wgt;
-        if constexpr (MODE == DepositMode::atomic) {
+        if (d + t1*dx < rskip) {
+        } else if constexpr (MODE == DepositMode::atomic) {
           Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IJ), dj);
           Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHX), nx*dj);
           Kokkos::atomic_add(&rad_mom(m, k, j, i, f, IHY), ny*dj);

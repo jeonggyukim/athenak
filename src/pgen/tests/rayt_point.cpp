@@ -202,14 +202,18 @@ void RaytPointFinal(ParameterInput *pin, Mesh *pm) {
   const ray_tracing::DepositMode modes[3] = {ray_tracing::DepositMode::atomic,
                                              ray_tracing::DepositMode::plain,
                                              ray_tracing::DepositMode::none};
-  double t_mode[3] = {0.0, 0.0, 0.0};
-  for (int im = 0; im < 3; ++im) {
+  // then the atomic deposit with none within rskip cells of the source
+  const Real rskip_cells[3] = {2.0, 8.0, 32.0};
+  double t_mode[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  for (int im = 0; im < 6; ++im) {
+    const ray_tracing::DepositMode mode = (im < 3) ? modes[im] : modes[0];
+    const Real rskip = (im < 3) ? 0.0 : rskip_cells[im - 3]*size.dx1;
     for (int n = 0; n < ntrace; ++n) {
       prayt->PrepareFields();
       prayt->ptracer->Inject();
       Kokkos::fence();
       timer.reset();
-      prayt->ptracer->TraverseTiming(modes[im]);
+      prayt->ptracer->TraverseTiming(mode, rskip);
       Kokkos::fence();
       t_mode[im] += timer.seconds();
     }
@@ -217,6 +221,8 @@ void RaytPointFinal(ParameterInput *pin, Mesh *pm) {
   }
   std::printf("rayt_point traverse by deposit [s]: atomic %.6e plain %.6e none %.6e\n",
               t_mode[0], t_mode[1], t_mode[2]);
+  std::printf("rayt_point traverse atomic, no deposit within r of the source [s]: "
+              "r2 %.6e r8 %.6e r32 %.6e\n", t_mode[3], t_mode[4], t_mode[5]);
 }
 
 }  // namespace
