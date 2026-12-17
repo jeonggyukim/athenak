@@ -68,7 +68,6 @@ RayTracing::RayTracing(MeshBlockPack *ppack, ParameterInput *pin) :
     pmy_pack_(ppack) {
   ngroup = pin->GetOrAddInteger("rayt_point", "ngroup", 3);
   healpix_lev_min = pin->GetOrAddInteger("rayt_point", "healpix_lev_min", 4);
-  rays_per_cell = pin->GetOrAddReal("rayt_point", "rays_per_cell", 4.0);
   tau_max = pin->GetOrAddReal("rayt_point", "tau_max", 20.0);
   const std::string dep = pin->GetOrAddString("rayt_point", "deposit", "line");
   if (dep == "line") {
@@ -79,6 +78,9 @@ RayTracing::RayTracing(MeshBlockPack *ppack, ParameterInput *pin) :
     FatalError(__FILE__, __LINE__, "<rayt_point>/deposit = " + dep +
                " is not line or beam");
   }
+  // the beam deposit at 2 rays per cell is more accurate than the line deposit at 4
+  rays_per_cell = pin->GetOrAddReal("rayt_point", "rays_per_cell",
+                                    (deposit == DepositKind::beam) ? 2.0 : 4.0);
   const std::string rot_key = pin->GetOrAddString("rayt_point", "rotate_rays", "true");
   if (rot_key == "true") {
     rotate_rays = RotateRays::on;
