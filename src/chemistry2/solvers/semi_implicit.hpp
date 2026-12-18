@@ -54,6 +54,8 @@ struct SemiImplicitSettings {
   // order 1 energy: false linearized backward Euler with dedot/de <= 0, true one step
   // e + h edot phi1(min(h dedot/de, 1))
   bool phi_energy = false;
+  // also h |dedot/de| <= dt_sub_frac (order 1, and order 2 with the phi energy step)
+  bool slope_step_limit = false;
 
   static SemiImplicitSettings Read(ParameterInput *pin, const std::string &block) {
     SemiImplicitSettings s{
@@ -199,21 +201,26 @@ class SemiImplicit {
 
     // rates at the current state, then edot and its (non-positive) slope d(edot)/de
     Substep sub = Network::Prepare(y, e, cell);
-    Real edot = 0.0, dedot_de = 0.0;
+    Real edot = 0.0, dedot_de = 0.0, slope = 0.0;
     if (!species_only) {
       if constexpr (HasEdotDerivative<Network>::value) {
         edot = Network::EdotWithDerivative(y, e, cell, sub, &dedot_de);
+        slope = dedot_de;
         if (!s.phi_energy) dedot_de = Kokkos::fmin(dedot_de, 0.0);
       } else {
         edot = Network::Edot(y, e, cell, sub);
         dedot_de = EnergyDerivative(y, e, cell, sub, edot);
+        slope = dedot_de;
       }
     }
     // substep length: the limiting timescales, or all the time left at nsub_max
-    const Real h = (n >= s.nsub_max - 1)
-                       ? t_left
-                       : ChooseStep(s, y, e, cell, sub, edot, t_left,
-                                    typename Network::StepLimitingSpecies{});
+    Real h = (n >= s.nsub_max - 1)
+                 ? t_left
+                 : ChooseStep(s, y, e, cell, sub, edot, t_left,
+                              typename Network::StepLimitingSpecies{});
+    if (s.slope_step_limit && n < s.nsub_max - 1) {
+      h = Kokkos::fmin(h, s.dt_sub_frac/(Kokkos::fabs(slope) + SMALL));
+    }
 
     // energy first (linearized backward Euler), then the species in order, then the
     // species set by closure (e.g. electrons by charge conservation)
@@ -262,10 +269,13 @@ class SemiImplicit {
     AllRates(y0, e0, cell, sub, c0, d0, AllSpecies{});
     qss::Block2 b0[NB];  // NOLINT(runtime/arrays)
     AllBlocks(y0, cell, sub, b0, Blocks{});
-    const Real h = (n >= s.nsub_max - 1)
-                       ? t_left
-                       : ChooseStep(s, y0, e0, cell, sub, edot0, t_left,
-                                    typename Network::StepLimitingSpecies{});
+    Real h = (n >= s.nsub_max - 1)
+                 ? t_left
+                 : ChooseStep(s, y0, e0, cell, sub, edot0, t_left,
+                              typename Network::StepLimitingSpecies{});
+    if (s.slope_step_limit && phi_energy && n < s.nsub_max - 1) {
+      h = Kokkos::fmin(h, s.dt_sub_frac/(Kokkos::fabs(j0) + SMALL));
+    }
 
     // predictor
     for (int k = 0; k < NSPEC; k++) {
