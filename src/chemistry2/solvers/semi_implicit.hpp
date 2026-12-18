@@ -54,8 +54,12 @@ struct SemiImplicitSettings {
   // order 1 energy: false linearized backward Euler with dedot/de <= 0, true one step
   // e + h edot phi1(min(h dedot/de, 1))
   bool phi_energy = false;
-  // also h |dedot/de| <= dt_sub_frac (order 1, and order 2 with the phi energy step)
+  // also h |dedot/de| <= kappa (order 1, and order 2 with the phi energy step); kappa =
+  // slope_kappa, or dt_sub_frac if slope_kappa <= 0; with slope_positive_only, only
+  // where dedot/de > 0
   bool slope_step_limit = false;
+  Real slope_kappa = 0.0;
+  bool slope_positive_only = false;
 
   static SemiImplicitSettings Read(ParameterInput *pin, const std::string &block) {
     SemiImplicitSettings s{
@@ -218,9 +222,7 @@ class SemiImplicit {
                  ? t_left
                  : ChooseStep(s, y, e, cell, sub, edot, t_left,
                               typename Network::StepLimitingSpecies{});
-    if (s.slope_step_limit && n < s.nsub_max - 1) {
-      h = Kokkos::fmin(h, s.dt_sub_frac/(Kokkos::fabs(slope) + SMALL));
-    }
+    if (s.slope_step_limit && n < s.nsub_max - 1) h = SlopeLimit(s, h, slope);
 
     // energy first (linearized backward Euler), then the species in order, then the
     // species set by closure (e.g. electrons by charge conservation)
@@ -273,9 +275,7 @@ class SemiImplicit {
                  ? t_left
                  : ChooseStep(s, y0, e0, cell, sub, edot0, t_left,
                               typename Network::StepLimitingSpecies{});
-    if (s.slope_step_limit && phi_energy && n < s.nsub_max - 1) {
-      h = Kokkos::fmin(h, s.dt_sub_frac/(Kokkos::fabs(j0) + SMALL));
-    }
+    if (s.slope_step_limit && phi_energy && n < s.nsub_max - 1) h = SlopeLimit(s, h, j0);
 
     // predictor
     for (int k = 0; k < NSPEC; k++) {
@@ -323,6 +323,14 @@ class SemiImplicit {
     }
     Network::Closures(y, y0, cell);
     return h;
+  }
+
+  //! h limited to kappa/|dedot/de| (see SemiImplicitSettings::slope_step_limit)
+  KOKKOS_INLINE_FUNCTION static Real SlopeLimit(const SemiImplicitSettings &s, const Real h,
+                                                const Real slope) {
+    const Real j = s.slope_positive_only ? Kokkos::fmax(slope, 0.0) : Kokkos::fabs(slope);
+    const Real kappa = (s.slope_kappa > 0.0) ? s.slope_kappa : s.dt_sub_frac;
+    return Kokkos::fmin(h, kappa/(j + SMALL));
   }
 
   //! Block z = (y[i0], y[i1]) from z0 with A_bar = (A0 + Ap)/2 and q_tilde = q0 +
