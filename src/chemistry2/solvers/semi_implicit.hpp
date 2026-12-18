@@ -48,6 +48,12 @@ struct SemiImplicitSettings {
   int qss_correctors = 1;         // alpha-QSS: corrector passes per substep
   // alpha-QSS energy: 0 loss rate -dedot/de, 1 loss rate cooling/e, 2 one phi step
   int qss_energy = 1;
+  // alpha-QSS corrector loss rate: false (d0 + dp)/2 (Mott et al.), true d0 + alpha (dp -
+  // d0), so the stiff limit is cp/dp
+  bool qss_weighted_d = false;
+  // order 1 energy: false linearized backward Euler with dedot/de <= 0, true one step
+  // e + h edot phi1(min(h dedot/de, 1))
+  bool phi_energy = false;
 
   static SemiImplicitSettings Read(ParameterInput *pin, const std::string &block) {
     SemiImplicitSettings s{
@@ -197,7 +203,7 @@ class SemiImplicit {
     if (!species_only) {
       if constexpr (HasEdotDerivative<Network>::value) {
         edot = Network::EdotWithDerivative(y, e, cell, sub, &dedot_de);
-        dedot_de = Kokkos::fmin(dedot_de, 0.0);
+        if (!s.phi_energy) dedot_de = Kokkos::fmin(dedot_de, 0.0);
       } else {
         edot = Network::Edot(y, e, cell, sub);
         dedot_de = EnergyDerivative(y, e, cell, sub, edot);
@@ -212,7 +218,10 @@ class SemiImplicit {
     // energy first (linearized backward Euler), then the species in order, then the
     // species set by closure (e.g. electrons by charge conservation)
     if (!species_only) {
-      e = Kokkos::fmax(e + h*edot/(1.0 - h*dedot_de), 0.0);
+      // qss::Phi(-x) = phi1(x)
+      e = s.phi_energy
+              ? Kokkos::fmax(e + h*edot*qss::Phi(-Kokkos::fmin(h*dedot_de, 1.0)), 0.0)
+              : Kokkos::fmax(e + h*edot/(1.0 - h*dedot_de), 0.0);
       if (s.refresh_rates) sub = Network::Prepare(y, e, cell);
     }
     UpdateInOrder(y, y_n, e, cell, sub, h, typename Network::UpdateOrder{});
@@ -282,21 +291,23 @@ class SemiImplicit {
       AllRates(yp, ep, cell, sub, cp, dp, AllSpecies{});
       for (int k = 0; k < NSPEC; k++) {
         if (s.qss_blocks && Network::InQSSBlock(k)) continue;
-        const Real db = 0.5*(d0[k] + dp[k]);
+        Real db = 0.5*(d0[k] + dp[k]);
         const Real ab = qss::Alpha(h*db);
         const Real ct = ab*cp[k] + (1.0 - ab)*c0[k];
+        if (s.qss_weighted_d) db = ab*dp[k] + (1.0 - ab)*d0[k];
         y[k] = y0[k] + h*qss::Phi(h*db)*(ct - db*y0[k]);
       }
       if (s.qss_blocks) {
         qss::Block2 bp[NB];  // NOLINT(runtime/arrays)
         AllBlocks(yp, cell, sub, bp, Blocks{});
-        for (int b = 0; b < NB; b++) BlockStep(b0[b], bp[b], y0, h, y);
+        for (int b = 0; b < NB; b++) BlockStep(b0[b], bp[b], y0, h, y, s.qss_weighted_d);
         ClipBlocks(y, y0, b0, Blocks{});
       }
       if (!phi_energy) {
-        const Real pb = 0.5*(pe0 + pep);
+        Real pb = 0.5*(pe0 + pep);
         const Real ab = qss::Alpha(h*pb);
         const Real qt = ab*qep + (1.0 - ab)*qe0;
+        if (s.qss_weighted_d) pb = ab*pep + (1.0 - ab)*pe0;
         e = Kokkos::fmax(e0 + h*qss::Phi(h*pb)*(qt - pb*e0), 0.0);
       }
     }
@@ -306,10 +317,12 @@ class SemiImplicit {
 
   //! Block z = (y[i0], y[i1]) from z0 with A_bar = (A0 + Ap)/2 and q_tilde = q0 +
   //! alpha(h A_bar)(qp - q0): z0 + h phi(h A_bar)(q_tilde - A_bar z0). With bp = b0 it
-  //! is the predictor z0 + h phi(h A0)(q0 - A0 z0).
+  //! is the predictor z0 + h phi(h A0)(q0 - A0 z0). With weighted_a, A_bar is replaced
+  //! by A0 + alpha(h A_bar)(Ap - A0).
   KOKKOS_INLINE_FUNCTION static void BlockStep(const qss::Block2 &b0,
                                                const qss::Block2 &bp, const Real *y0,
-                                               const Real h, Real *y) {
+                                               const Real h, Real *y,
+                                               const bool weighted_a = false) {
     const Real z0[2] = {y0[b0.i0], y0[b0.i1]};
     Real ab[2][2], m[2][2];
     for (int i = 0; i < 2; i++) {
@@ -320,7 +333,19 @@ class SemiImplicit {
     }
     const Real dq[2] = {bp.q[0] - b0.q[0], bp.q[1] - b0.q[1]};
     Real adq[2];
-    qss::OfMatrix(true, m).Apply(m, dq, adq);
+    const qss::MatrixFunction2 alpha = qss::OfMatrix(true, m);
+    alpha.Apply(m, dq, adq);
+    if (weighted_a) {
+      for (int j = 0; j < 2; j++) {
+        const Real da[2] = {bp.a[0][j] - b0.a[0][j], bp.a[1][j] - b0.a[1][j]};
+        Real ada[2];
+        alpha.Apply(m, da, ada);
+        for (int i = 0; i < 2; i++) ab[i][j] = b0.a[i][j] + ada[i];
+      }
+      for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 2; j++) m[i][j] = h*ab[i][j];
+      }
+    }
     const Real r[2] = {b0.q[0] + adq[0] - (ab[0][0]*z0[0] + ab[0][1]*z0[1]),
                        b0.q[1] + adq[1] - (ab[1][0]*z0[0] + ab[1][1]*z0[1])};
     Real out[2];
