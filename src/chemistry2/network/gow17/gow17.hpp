@@ -93,7 +93,7 @@ struct GOW17Network {
   // is updated with CO; H2+ last, so that it matches the new H2.
   using UpdateOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH_PLUS, IO_PLUS,
                                             IC_PLUS, ICHX, IOHX, ICO, IH2_PLUS>;
-  using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX>;
+  using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX, IH_PLUS>;
   //! Where Update<IH_PLUS> updates H3+: after the H+/H2 block, before it, both, or
   //! before it only where H is ionized within the substep
   enum class H3pPosition { AFTER, BEFORE, TWICE, SWITCHED };
@@ -138,6 +138,9 @@ struct GOW17Network {
     // constant Lyman-continuum photoionization of H and H2 [s^-1], no photoheating;
     // for one-zone tests of ionized gas
     Real k_lyc_h = 0.0, k_lyc_h2 = 0.0;
+    // experiment (branch c2-alpha-qss): H+ radiative recombination k x_e H+ linearized
+    // in H+ through x_e (dx_e/dH+ = 1): loss rate + k H+^n, creation + k (H+^n)^2
+    bool hp_electron_implicit = false;
   };
 
   //! Read <chemistry2> GOW17_* keys; load the data files and build the rate table only
@@ -914,7 +917,8 @@ struct GOW17Network {
     const Real ap = u*(kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h +
                        k[I2_H2P_H]*y[IH2_PLUS] + k[I2_OP_H]*y[IO_PLUS]);
     const Real ep = u*k[I2_HEP_H2]*y[IHE_PLUS];
-    const Real dp = u*(k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP]);
+    const Real ae = cl.s.hp_electron_implicit ? u*k[I2_HP_E]*y_n[IH_PLUS] : 0.0;
+    const Real dp = u*(k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP]) + ae;
     // dH2/dt = A2 x_H + S2 - D2 H2, with H2 + H2 linearized about H2^n
     const Real a2 = u*(kgr[IGR_H2] + k[I2_CH_H]*y[ICHX] + k[I2_H2P_H]*y[IH2_PLUS]);
     const Real s2 = u*((k[I2_H3P_C]*g.c + k[I2_H3P_O]*g.o + k[I2_H3P_CO]*y[ICO] +
@@ -929,7 +933,8 @@ struct GOW17Network {
     // A2 h H+ + [1 + (D2 + 2 A2) h] H2 = H2^n + h (A2 X + S2); det >= 1
     const Real a11 = 1.0 + (dp + ap)*h, a12 = (2.0*ap - ep)*h;
     const Real a21 = a2*h, a22 = 1.0 + (d2 + 2.0*a2)*h;
-    const Real r1 = y_n[IH_PLUS] + h*ap*x_tot, r2 = h2n + h*(a2*x_tot + s2);
+    const Real r1 = y_n[IH_PLUS] + h*(ap*x_tot + ae*y_n[IH_PLUS]);
+    const Real r2 = h2n + h*(a2*x_tot + s2);
     const Real inv_det = 1.0/(a11*a22 - a12*a21);
     Real hp = Kokkos::fmax((r1*a22 - a12*r2)*inv_det, 0.0);
     Real h2 = Kokkos::fmax((a11*r2 - a21*r1)*inv_det, 0.0);
@@ -987,7 +992,8 @@ struct GOW17Network {
       const Real ap = u*(kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h +
                          k[I2_H2P_H]*y[IH2_PLUS] + k[I2_OP_H]*y[IO_PLUS]);
       const Real ep = u*k[I2_HEP_H2]*y[IHE_PLUS];
-      const Real dp = u*(k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP]);
+      const Real ae = cl.s.hp_electron_implicit ? u*k[I2_HP_E]*y[IH_PLUS] : 0.0;
+      const Real dp = u*(k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP]) + ae;
       const Real a2 = u*(kgr[IGR_H2] + k[I2_CH_H]*y[ICHX] + k[I2_H2P_H]*y[IH2_PLUS]);
       const Real s2 = u*((k[I2_H3P_C]*g.c + k[I2_H3P_O]*g.o + k[I2_H3P_CO]*y[ICO] +
                           k[I2_H3P_E]*g.e + k[I2_H3P_O_H2]*g.o)*y[IH3_PLUS] +
@@ -999,7 +1005,7 @@ struct GOW17Network {
                          cl.s.k_lyc_h2);
       b.i0 = IH_PLUS;
       b.i1 = IH2;
-      b.q[0] = ap*x_tot;
+      b.q[0] = ap*x_tot + ae*y[IH_PLUS];
       b.q[1] = a2*x_tot + s2;
       b.a[0][0] = dp + ap;
       b.a[0][1] = 2.0*ap - ep;
