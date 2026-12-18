@@ -103,6 +103,11 @@ struct NCRNetwork {
   //! the rate table only when an NCR network is selected
   static Settings ReadSettings(ParameterInput *pin, const std::string &b) {
     Settings s = ReadValues(pin, b);
+    // the molecular-ion electrons (XeMol) divide by the grain rate k1622, which is
+    // proportional to Z_d
+    if (!(s.zd > 0.0)) {
+      throw std::runtime_error("NCR_Z_d must be > 0, not " + std::to_string(s.zd));
+    }
     s.h2_cooling = processes::ParseH2Cooling(
         pin->GetOrAddString(b, "NCR_H2_cooling", "moseley"), "NCR_H2_cooling");
     s.temp_hot0 = pin->GetOrAddReal(b, "NCR_temp_hot0", ncr::TEMP_HOT0);
