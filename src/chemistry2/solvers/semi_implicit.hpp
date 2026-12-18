@@ -25,6 +25,7 @@
 //!   Cell, Substep, Prepare(y, e, cell), Edot(y, e, cell, sub), Rates<K>(y, e, cell, sub)
 //!   and Closures(y, y_n, cell).
 
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -42,18 +43,19 @@ struct SemiImplicitSettings {
   Real yfloor;         // abundance floor in the species timescale y/|f|
   int nsub_max;        // the last allowed substep takes the time left
   bool refresh_rates;  // recompute rates at the new temperature before the species
-  // experiment (branch c2-alpha-qss), set by the caller, no input key yet
-  int order = 1;                  // 1: backward Euler substeps; 2: alpha-QSS
+  // 1: backward Euler substeps; 2: alpha-QSS (semi_implicit_order)
+  int order = 1;
+  // experiment (branch c2-alpha-qss), set by the caller, no input key
   bool qss_blocks = true;         // alpha-QSS: the network's 2x2 blocks as matrices
   int qss_correctors = 1;         // alpha-QSS: corrector passes per substep
   // alpha-QSS energy: 0 loss rate -dedot/de, 1 loss rate cooling/e, 2 one phi step
-  int qss_energy = 1;
+  int qss_energy = 2;
   // alpha-QSS corrector loss rate: false (d0 + dp)/2 (Mott et al.), true d0 + alpha (dp -
   // d0), so the stiff limit is cp/dp
-  bool qss_weighted_d = false;
+  bool qss_weighted_d = true;
   // order 1 energy: false linearized backward Euler with dedot/de <= 0, true one step
   // e + h edot phi1(min(h dedot/de, 1))
-  bool phi_energy = false;
+  bool phi_energy = true;
   // also h |dedot/de| <= kappa (order 1, and order 2 with the phi energy step); kappa =
   // slope_kappa, or dt_sub_frac if slope_kappa <= 0; with slope_positive_only, only
   // where dedot/de > 0
@@ -67,6 +69,11 @@ struct SemiImplicitSettings {
         pin->GetOrAddReal(block, "semi_implicit_yfloor", 1.0e-12),
         pin->GetOrAddInteger(block, "semi_implicit_nsub_max", 100000),
         pin->GetOrAddBoolean(block, "semi_implicit_refresh_rates", true)};
+    s.order = pin->GetOrAddInteger(block, "semi_implicit_order", 1);
+    if (s.order != 1 && s.order != 2) {
+      throw std::runtime_error("semi_implicit_order must be 1 or 2, not " +
+                               std::to_string(s.order));
+    }
     return s;
   }
 };
