@@ -32,6 +32,7 @@
 
 #include "athena.hpp"
 #include "chemistry2/network/network_config.hpp"
+#include "chemistry2/solvers/alpha_qss.hpp"
 #include "parameter_input.hpp"
 
 namespace chemistry2 {
@@ -41,6 +42,11 @@ struct SemiImplicitSettings {
   Real yfloor;         // abundance floor in the species timescale y/|f|
   int nsub_max;        // the last allowed substep takes the time left
   bool refresh_rates;  // recompute rates at the new temperature before the species
+  // experiment (branch c2-alpha-qss), set by the caller, no input key yet
+  int order = 1;                  // 1: backward Euler substeps; 2: alpha-QSS
+  bool qss_blocks = true;         // alpha-QSS: the network's 2x2 blocks as matrices
+  int qss_correctors = 1;         // alpha-QSS: corrector passes per substep
+  bool qss_energy_split = true;   // alpha-QSS: e loss rate cooling/e, not -dedot/de
 
   static SemiImplicitSettings Read(ParameterInput *pin, const std::string &block) {
     SemiImplicitSettings s{
@@ -78,7 +84,13 @@ class SemiImplicit {
     int n = 0;
     for (; t_now < t_end; n++) {
       const Real t_left = t_end - t_now;
-      const Real h = TakeSubstep(s, cell, t_left, n, y, e);
+      Real h;
+      if constexpr (HasQSSBlocks<Network>::value) {
+        h = (s.order == 2) ? TakeSubstepQSS(s, cell, t_left, n, y, e)
+                           : TakeSubstep(s, cell, t_left, n, y, e);
+      } else {
+        h = TakeSubstep(s, cell, t_left, n, y, e);
+      }
       // land exactly on t_end on the last substep
       t_now = (h == t_left) ? t_end : t_now + h;
     }
@@ -207,6 +219,160 @@ class SemiImplicit {
     return h;
   }
 
+  //! One alpha-QSS substep (Mott, Oran & van Leer 2000, Eqs. 31-34), every species and e
+  //! from the same state: predictor y0 + h phi(h d0)(c0 - d0 y0); each corrector with
+  //! d_bar = (d0 + dp)/2 and c_tilde = alpha cp + (1 - alpha) c0, alpha = alpha(h d_bar),
+  //! at the latest state. The network's QSSBlocks take the same steps with 2x2 matrices.
+  //! The energy is one more equation de/dt = q_e - p_e e.
+  KOKKOS_INLINE_FUNCTION static Real TakeSubstepQSS(const SemiImplicitSettings &s,
+                                                    const Cell &cell, const Real t_left,
+                                                    const int n, Real *y, Real &e) {
+    using Blocks = typename Network::QSSBlocks;
+    constexpr int NB = Blocks::size();
+    using AllSpecies = std::make_integer_sequence<int, NSPEC>;
+    Real y0[NSPEC], c0[NSPEC], d0[NSPEC];  // NOLINT(runtime/arrays)
+    for (int k = 0; k < NSPEC; k++) {
+      y0[k] = Kokkos::fmax(y[k], 0.0);
+      y[k] = y0[k];
+    }
+    const Real e0 = Kokkos::fmax(e, 0.0);
+    e = e0;
+
+    // start state: rates, blocks, energy, substep length
+    Substep sub = Network::Prepare(y0, e0, cell);
+    Real qe0, pe0;
+    EnergyLossForm(s, y0, e0, cell, sub, &qe0, &pe0);
+    AllRates(y0, e0, cell, sub, c0, d0, AllSpecies{});
+    qss::Block2 b0[NB];  // NOLINT(runtime/arrays)
+    AllBlocks(y0, cell, sub, b0, Blocks{});
+    const Real h = (n >= s.nsub_max - 1)
+                       ? t_left
+                       : ChooseStep(s, y0, e0, cell, sub, qe0 - pe0*e0, t_left,
+                                    typename Network::StepLimitingSpecies{});
+
+    // predictor
+    for (int k = 0; k < NSPEC; k++) {
+      if (s.qss_blocks && Network::InQSSBlock(k)) continue;
+      y[k] = y0[k] + h*qss::Phi(h*d0[k])*(c0[k] - d0[k]*y0[k]);
+    }
+    if (s.qss_blocks) {
+      for (int b = 0; b < NB; b++) BlockStep(b0[b], b0[b], y0, h, y);
+      ClipBlocks(y, y0, b0, Blocks{});
+    }
+    e = Kokkos::fmax(e0 + h*qss::Phi(h*pe0)*(qe0 - pe0*e0), 0.0);
+
+    // correctors
+    for (int it = 0; it < s.qss_correctors; it++) {
+      Real yp[NSPEC], cp[NSPEC], dp[NSPEC];  // NOLINT(runtime/arrays)
+      for (int k = 0; k < NSPEC; k++) yp[k] = Kokkos::fmax(y[k], 0.0);
+      const Real ep = e;
+      sub = Network::Prepare(yp, ep, cell);
+      Real qep, pep;
+      EnergyLossForm(s, yp, ep, cell, sub, &qep, &pep);
+      AllRates(yp, ep, cell, sub, cp, dp, AllSpecies{});
+      for (int k = 0; k < NSPEC; k++) {
+        if (s.qss_blocks && Network::InQSSBlock(k)) continue;
+        const Real db = 0.5*(d0[k] + dp[k]);
+        const Real ab = qss::Alpha(h*db);
+        const Real ct = ab*cp[k] + (1.0 - ab)*c0[k];
+        y[k] = y0[k] + h*qss::Phi(h*db)*(ct - db*y0[k]);
+      }
+      if (s.qss_blocks) {
+        qss::Block2 bp[NB];  // NOLINT(runtime/arrays)
+        AllBlocks(yp, cell, sub, bp, Blocks{});
+        for (int b = 0; b < NB; b++) BlockStep(b0[b], bp[b], y0, h, y);
+        ClipBlocks(y, y0, b0, Blocks{});
+      }
+      const Real pb = 0.5*(pe0 + pep);
+      const Real ab = qss::Alpha(h*pb);
+      const Real qt = ab*qep + (1.0 - ab)*qe0;
+      e = Kokkos::fmax(e0 + h*qss::Phi(h*pb)*(qt - pb*e0), 0.0);
+    }
+    Network::Closures(y, y0, cell);
+    return h;
+  }
+
+  //! Block z = (y[i0], y[i1]) from z0 with A_bar = (A0 + Ap)/2 and q_tilde = q0 +
+  //! alpha(h A_bar)(qp - q0): z0 + h phi(h A_bar)(q_tilde - A_bar z0). With bp = b0 it
+  //! is the predictor z0 + h phi(h A0)(q0 - A0 z0).
+  KOKKOS_INLINE_FUNCTION static void BlockStep(const qss::Block2 &b0,
+                                               const qss::Block2 &bp, const Real *y0,
+                                               const Real h, Real *y) {
+    const Real z0[2] = {y0[b0.i0], y0[b0.i1]};
+    Real ab[2][2], m[2][2];
+    for (int i = 0; i < 2; i++) {
+      for (int j = 0; j < 2; j++) {
+        ab[i][j] = 0.5*(b0.a[i][j] + bp.a[i][j]);
+        m[i][j] = h*ab[i][j];
+      }
+    }
+    const Real dq[2] = {bp.q[0] - b0.q[0], bp.q[1] - b0.q[1]};
+    Real adq[2];
+    qss::OfMatrix(true, m).Apply(m, dq, adq);
+    const Real r[2] = {b0.q[0] + adq[0] - (ab[0][0]*z0[0] + ab[0][1]*z0[1]),
+                       b0.q[1] + adq[1] - (ab[1][0]*z0[0] + ab[1][1]*z0[1])};
+    Real out[2];
+    qss::OfMatrix(false, m).Apply(m, r, out);
+    y[b0.i0] = z0[0] + h*out[0];
+    y[b0.i1] = z0[1] + h*out[1];
+  }
+
+  //! Energy as de/dt = q - p e: p = cooling/e and q = heating (qss_energy_split, needs
+  //! the network's EdotGainLoss), or p = max(-dedot/de, 0) and q = edot + p e
+  KOKKOS_INLINE_FUNCTION static void EnergyLossForm(const SemiImplicitSettings &s,
+                                                    const Real *y, const Real e,
+                                                    const Cell &cell, const Substep &sub,
+                                                    Real *q, Real *p) {
+    if constexpr (HasEdotGainLoss<Network>::value) {
+      if (s.qss_energy_split) {
+        const auto gl = Network::EdotGainLoss(y, e, cell, sub);
+        *q = gl.heating;
+        *p = (e > 0.0) ? gl.cooling/e : 0.0;
+        return;
+      }
+    }
+    Real edot = 0.0, dedot_de = 0.0;
+    if constexpr (HasEdotDerivative<Network>::value) {
+      edot = Network::EdotWithDerivative(y, e, cell, sub, &dedot_de);
+    } else {
+      edot = Network::Edot(y, e, cell, sub);
+      dedot_de = EnergyDerivative(y, e, cell, sub, edot);
+    }
+    *p = Kokkos::fmax(-dedot_de, 0.0);
+    *q = edot + (*p)*e;
+  }
+
+  //! c and d of every species K... at (y, e)
+  template <int... K>
+  KOKKOS_INLINE_FUNCTION static void AllRates(const Real *y, const Real e,
+                                              const Cell &cell, const Substep &sub,
+                                              Real *c, Real *d,
+                                              std::integer_sequence<int, K...>) {
+    ((StoreRates(Network::template Rates<K>(y, e, cell, sub), c[K], d[K])), ...);
+  }
+  KOKKOS_INLINE_FUNCTION static void StoreRates(const CD &r, Real &c, Real &d) {
+    c = r.c;
+    d = r.d;
+  }
+
+  //! q and A of the network's QSSBlocks K... at the state of sub
+  template <int... K>
+  KOKKOS_INLINE_FUNCTION static void AllBlocks(const Real *y, const Cell &cell,
+                                               const Substep &sub, qss::Block2 *b,
+                                               std::integer_sequence<int, K...>) {
+    int i = 0;
+    ((b[i++] = Network::template QSSBlock<K>(y, cell, sub)), ...);
+  }
+
+  //! The network's clip of each block, with the budgets of the start state
+  template <int... K>
+  KOKKOS_INLINE_FUNCTION static void ClipBlocks(Real *y, const Real *y0,
+                                                const qss::Block2 *b0,
+                                                std::integer_sequence<int, K...>) {
+    int i = 0;
+    ((Network::template QSSClip<K>(y, y0, b0[i++].budget)), ...);
+  }
+
 
   static constexpr Real SMALL = 1e-35;
   static constexpr Real DE_REL = 1.0e-4;
@@ -299,6 +465,22 @@ class SemiImplicit {
   template <class N>
   struct HasEdotDerivative<N, std::void_t<decltype(N::EDOT_DERIVATIVE)>>
       : std::bool_constant<N::EDOT_DERIVATIVE> {};
+
+  //! A network with `using QSSBlocks` (and InQSSBlock, QSSBlock<K>, QSSClip<K>) supports
+  //! order 2 (alpha-QSS)
+  template <class N, class = void>
+  struct HasQSSBlocks : std::false_type {};
+  template <class N>
+  struct HasQSSBlocks<N, std::void_t<typename N::QSSBlocks>> : std::true_type {};
+
+  //! A network with EdotGainLoss(y, e, cell, sub) -> {heating, cooling} in code units
+  template <class N, class = void>
+  struct HasEdotGainLoss : std::false_type {};
+  template <class N>
+  struct HasEdotGainLoss<N, std::void_t<decltype(N::EdotGainLoss(
+                                std::declval<const Real *>(), Real(),
+                                std::declval<const Cell &>(),
+                                std::declval<const Substep &>()))>> : std::true_type {};
 
   //! A network with Energy(y, T, cell), the inverse of Temperature, supports fixed_t
   template <class N, class = void>

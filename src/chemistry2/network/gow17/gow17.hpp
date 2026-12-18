@@ -33,6 +33,7 @@
 #include "chemistry2/network/gow17/gow17_table.hpp"
 #include "chemistry2/network/network_config.hpp"
 #include "chemistry2/network/species_table.hpp"
+#include "chemistry2/solvers/alpha_qss.hpp"
 #include "chemistry2/thermo/dust.hpp"
 #include "chemistry2/thermo/h2_cooling_moseley.hpp"
 #include "chemistry2/thermo/ionized.hpp"
@@ -941,6 +942,116 @@ struct GOW17Network {
     }
     y[IH_PLUS] = hp;
     y[IH2] = h2;
+  }
+
+  //! alpha-QSS (solvers/alpha_qss.hpp): CO/HCO+ and H+/H2 as 2x2 blocks dz/dt = q - A z
+  using QSSBlocks = std::integer_sequence<int, ICO, IH_PLUS>;
+  KOKKOS_INLINE_FUNCTION static constexpr bool InQSSBlock(const int k) {
+    return k == ICO || k == IHCO_PLUS || k == IH_PLUS || k == IH2;
+  }
+
+  //! q and A of block K at the state of sub, with the coefficients of Update<K> at
+  //! y_n = y; budget: H+ + 2 H2 + H for the H+/H2 block
+  template <int K>
+  KOKKOS_INLINE_FUNCTION static qss::Block2 QSSBlock(const Real *y, const Cell &cl,
+                                                     const Substep &sub) {
+    using namespace gow17;  // NOLINT(build/namespaces)
+    const Ghosts &g = sub.g;
+    const Real *k = sub.r.k2;
+    const Real *kcr = sub.r.kcr;
+    const Real u = cl.u_time;
+    qss::Block2 b{};
+    if constexpr (K == ICO) {
+      // CO formation from CHx + O and OHx + C linear in T = CO + HCO+
+      const Real kch = u*k[I2_CH_O]*y[ICHX], koh = u*k[I2_OH_C]*y[IOHX];
+      const Real a = kch*g.o + koh*g.c;
+      const Real s = (g.o > 0.0 ? kch : 0.0) + (g.c > 0.0 ? koh : 0.0);
+      const Real be = u*k[I2_HCOP_E]*g.e;
+      const Real d1 = u*(kcr[ICR_CO_PHOTO] + kcr[ICR_CO] + k[I2_H3P_CO]*y[IH3_PLUS] +
+                         k[I2_HEP_CO]*y[IHE_PLUS] + cl.kph[IPH_CO]);
+      const Real f = u*k[I2_CP_OH]*y[IC_PLUS]*y[IOHX];
+      const Real cc = u*(kcr[ICR_CO] + k[I2_H3P_CO]*y[IH3_PLUS]);
+      b.i0 = ICO;
+      b.i1 = IHCO_PLUS;
+      b.q[0] = a + s*(y[ICO] + y[IHCO_PLUS]);
+      b.q[1] = f;
+      b.a[0][0] = d1 + s;
+      b.a[0][1] = s - be;
+      b.a[1][0] = -cc;
+      b.a[1][1] = be;
+      b.budget = -1.0;
+    } else if constexpr (K == IH_PLUS) {
+      const Real *kgr = sub.r.kgr;
+      const Real x_tot = g.h + y[IH_PLUS] + 2.0*y[IH2];
+      const Real h2n = y[IH2];
+      const Real ap = u*(kcr[ICR_H] + k[I2_H_E]*g.e + cl.s.k_lyc_h +
+                         k[I2_H2P_H]*y[IH2_PLUS] + k[I2_OP_H]*y[IO_PLUS]);
+      const Real ep = u*k[I2_HEP_H2]*y[IHE_PLUS];
+      const Real dp = u*(k[I2_HP_E]*g.e + k[I2_HP_O]*g.o + kgr[IGR_HP]);
+      const Real a2 = u*(kgr[IGR_H2] + k[I2_CH_H]*y[ICHX] + k[I2_H2P_H]*y[IH2_PLUS]);
+      const Real s2 = u*((k[I2_H3P_C]*g.c + k[I2_H3P_O]*g.o + k[I2_H3P_CO]*y[ICO] +
+                          k[I2_H3P_E]*g.e + k[I2_H3P_O_H2]*g.o)*y[IH3_PLUS] +
+                         k[I2_H2_H2]*h2n*h2n);
+      const Real d2 = u*(kcr[ICR_H2] + (k[I2_HEP_H2] + k[I2_HEP_H2_H2P])*y[IHE_PLUS] +
+                         (k[I2_CP_H2] + k[I2_CP_H2_E])*y[IC_PLUS] +
+                         k[I2_H2P_H2]*y[IH2_PLUS] + k[I2_H2_H]*g.h + 2.0*k[I2_H2_H2]*h2n +
+                         (k[I2_OP_H2_OH] + k[I2_OP_H2])*y[IO_PLUS] + cl.kph[IPH_H2] +
+                         cl.s.k_lyc_h2);
+      b.i0 = IH_PLUS;
+      b.i1 = IH2;
+      b.q[0] = ap*x_tot;
+      b.q[1] = a2*x_tot + s2;
+      b.a[0][0] = dp + ap;
+      b.a[0][1] = 2.0*ap - ep;
+      b.a[1][0] = a2;
+      b.a[1][1] = d2 + 2.0*a2;
+      b.budget = x_tot;
+    } else {
+      static_assert(K < 0, "GOW17 has no alpha-QSS block here");
+    }
+    return b;
+  }
+
+  //! Clips after an alpha-QSS update of block K, as Update<K>: CO, HCO+ >= 0; H+, H2 >= 0
+  //! and H+ + 2 H2 <= budget0 less the H that H3+ took
+  template <int K>
+  KOKKOS_INLINE_FUNCTION static void QSSClip(Real *y, const Real *y0, const Real budget0) {
+    if constexpr (K == ICO) {
+      y[ICO] = Kokkos::fmax(y[ICO], 0.0);
+      y[IHCO_PLUS] = Kokkos::fmax(y[IHCO_PLUS], 0.0);
+    } else if constexpr (K == IH_PLUS) {
+      const Real x_tot = Kokkos::fmax(budget0 - 3.0*(y[IH3_PLUS] - y0[IH3_PLUS]), 0.0);
+      Real hp = Kokkos::fmax(y[IH_PLUS], 0.0), h2 = Kokkos::fmax(y[IH2], 0.0);
+      const Real sum = hp + 2.0*h2;
+      if (sum > x_tot) {
+        const Real f = x_tot/sum;
+        hp *= f;
+        h2 *= f;
+      }
+      y[IH_PLUS] = hp;
+      y[IH2] = h2;
+    }
+  }
+
+  //! Heating and cooling in code units, de/dt = heating - cooling with both >= 0, as
+  //! EdotWithDerivative without the derivative (no net cooling below t_min_rates)
+  KOKKOS_INLINE_FUNCTION static HeatCool EdotGainLoss(const Real *y, const Real e,
+                                                      const Cell &c, const Substep &sub) {
+    const HeatCool hc = HeatingCooling(y, e, c, sub);
+    const Real fac = c.u_time*c.n_h*c.inv_u_energy;
+    Real heat = fac*hc.heating, cool = fac*hc.cooling;
+    if (cool < 0.0) {
+      heat -= cool;
+      cool = 0.0;
+    }
+    if (heat < 0.0) {
+      cool -= heat;
+      heat = 0.0;
+    }
+    if (TABLE && RawTemperature(y, e, sub.g.e, c) < c.s.t_min_rates) {
+      cool = Kokkos::fmin(cool, heat);
+    }
+    return HeatCool{heat, cool};
   }
 
   // no closures: the ghosts are recomputed from y at the next substep
