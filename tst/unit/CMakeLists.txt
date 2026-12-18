@@ -13,7 +13,7 @@ foreach(src ${UNIT_BENCHES})
   set(target ${module}_${name})
   add_executable(${target} ${src})
   # benches that read an input file need the parameter reader
-  if (name STREQUAL "bench_gow17_timescales")
+  if (name STREQUAL "bench_gow17_timescales" OR name STREQUAL "bench_gow17_qss_kernel")
     target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src/parameter_input.cpp
                    ${PROJECT_SOURCE_DIR}/src/globals.cpp
                    ${PROJECT_SOURCE_DIR}/src/outputs/io_wrapper.cpp)
