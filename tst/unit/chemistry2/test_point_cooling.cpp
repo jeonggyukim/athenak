@@ -162,15 +162,15 @@ int main(int argc, char *argv[]) {
   const NCR::Cell cn100 = NCR::MakeCell(1.0, GAMMA, sn, UnitsAt(100.0), in);
 
   // hot gas cooling to 2e4 K
-  Check<GOW17>(&report, "GOW17", cg1, {1.0, 1.0e6, true}, 3.0, 2.0e4, 2.7e-2, 1.8e-2);
-  Check<GOW17>(&report, "GOW17", cg1, {1.0, 1.0e7, true}, 30.0, 2.0e4, 2.0e-2, 9.9e-3);
-  Check<NCR>(&report, "NCR", cn1, {1.0, 1.0e6, true}, 3.0, 2.0e4, 4.0e-2, 1.7e-3);
-  Check<NCR>(&report, "NCR", cn1, {1.0, 1.0e7, true}, 30.0, 2.0e4, 2.6e-2, 1.0e-6);
+  Check<GOW17>(&report, "GOW17", cg1, {1.0, 1.0e6, true}, 3.0, 2.0e4, 2.5e-3, 1.7e-2);
+  Check<GOW17>(&report, "GOW17", cg1, {1.0, 1.0e7, true}, 30.0, 2.0e4, 5.7e-4, 9.4e-3);
+  Check<NCR>(&report, "NCR", cn1, {1.0, 1.0e6, true}, 3.0, 2.0e4, 7.0e-3, 9.5e-3);
+  Check<NCR>(&report, "NCR", cn1, {1.0, 1.0e7, true}, 30.0, 2.0e4, 3.2e-3, 1.0e-6);
   // atomic gas settling on the warm and the cold branch, over 30 Myr/n_H
-  Check<GOW17>(&report, "GOW17", cg1, {1.0, 1.0e4, false}, 30.0, 7.8e3, 9.6e-2, 2.4e-3);
-  Check<GOW17>(&report, "GOW17", cg100, {100.0, 1.0e4, false}, 0.3, 8.0e2, 8.9e-3,
+  Check<GOW17>(&report, "GOW17", cg1, {1.0, 1.0e4, false}, 30.0, 7.8e3, 3.5e-3, 2.3e-3);
+  Check<GOW17>(&report, "GOW17", cg100, {100.0, 1.0e4, false}, 0.3, 8.0e2, 8.0e-3,
                1.0e-6);
-  Check<NCR>(&report, "NCR", cn1, {1.0, 1.0e4, false}, 30.0, 7.8e3, 0.35, 1.0e-6);
-  Check<NCR>(&report, "NCR", cn100, {100.0, 1.0e4, false}, 0.3, 8.0e2, 4.4e-2, 1.0e-6);
+  Check<NCR>(&report, "NCR", cn1, {1.0, 1.0e4, false}, 30.0, 7.8e3, 8.1e-2, 1.0e-6);
+  Check<NCR>(&report, "NCR", cn100, {100.0, 1.0e4, false}, 0.3, 8.0e2, 1.7e-3, 1.0e-6);
   return report.ExitCode();
 }
