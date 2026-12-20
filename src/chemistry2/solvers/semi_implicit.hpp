@@ -74,6 +74,11 @@ struct SemiImplicitSettings {
   // where dedot/de > 0
   bool slope_step_limit = false;
   Real slope_kappa = 0.0;
+  // alpha-QSS with the phi energy step and its corrector: > 0 sets the next substep from
+  // the energy correction, e_c - e_p = a2 h^2 with target tol e0 (Mott et al. 2000 Eqs.
+  // 40-41): h_next <= h min(2, max(0.2, 0.9 sqrt(tol e0/|e_c - e_p|))); the first substep
+  // of each Solve keeps h |dedot/de| <= dt_sub_frac
+  Real qss_energy_tol = 0.0;
   bool slope_positive_only = false;
 
   static SemiImplicitSettings Read(ParameterInput *pin, const std::string &block) {
@@ -125,12 +130,13 @@ class SemiImplicit {
                                           Real &e) {
     const Real t_end = t_start + dt;
     Real t_now = t_start;
+    Real h_energy = -1.0;  // next substep from the energy correction; < 0: not yet set
     int n = 0;
     for (; t_now < t_end; n++) {
       const Real t_left = t_end - t_now;
       Real h;
       if constexpr (HasQSSBlocks<Network>::value) {
-        h = (s.order == 2) ? TakeSubstepQSS(s, cell, t_left, n, y, e)
+        h = (s.order == 2) ? TakeSubstepQSS(s, cell, t_left, n, y, e, h_energy)
                            : TakeSubstep(s, cell, t_left, n, y, e);
       } else {
         h = TakeSubstep(s, cell, t_left, n, y, e);
@@ -277,7 +283,8 @@ class SemiImplicit {
   //! step e0 + h edot phi1(min(h dedot/de, 1)), phi1(x) = (e^x - 1)/x, before the species.
   KOKKOS_INLINE_FUNCTION static Real TakeSubstepQSS(const SemiImplicitSettings &s,
                                                     const Cell &cell, const Real t_left,
-                                                    const int n, Real *y, Real &e) {
+                                                    const int n, Real *y, Real &e,
+                                                    Real &h_energy) {
     using Blocks = typename Network::QSSBlocks;
     constexpr int NB = Blocks::size();
     using AllSpecies = std::make_integer_sequence<int, NSPEC>;
@@ -306,7 +313,18 @@ class SemiImplicit {
                  ? t_left
                  : ChooseStep(s, y0, e0, cell, sub, edot0, t_left,
                               typename Network::StepLimitingSpecies{});
-    if (s.slope_step_limit && phi_energy && n < s.nsub_max - 1) h = SlopeLimit(s, h, j0);
+    const bool energy_tol = phi_energy && s.qss_energy_corrector && s.qss_energy_tol > 0.0;
+    if (n < s.nsub_max - 1) {
+      if (energy_tol && h_energy < 0.0) {
+        SemiImplicitSettings s_first = s;
+        s_first.slope_kappa = 0.0;
+        s_first.slope_positive_only = false;
+        h = SlopeLimit(s_first, h, j0);
+      } else if (energy_tol) {
+        h = Kokkos::fmin(h, h_energy);
+      }
+      if (s.slope_step_limit && phi_energy) h = SlopeLimit(s, h, j0);
+    }
 
     // predictor
     for (int k = 0; k < NSPEC; k++) {
@@ -320,6 +338,7 @@ class SemiImplicit {
     // qss::Phi(-x) = phi1(x)
     e = phi_energy ? Kokkos::fmax(e0 + h*edot0*qss::Phi(-Kokkos::fmin(h*j0, 1.0)), 0.0)
                    : Kokkos::fmax(e0 + h*qss::Phi(h*pe0)*(qe0 - pe0*e0), 0.0);
+    const Real e_pred = e;
 
     // correctors
     for (int it = 0; it < s.qss_correctors; it++) {
@@ -367,6 +386,10 @@ class SemiImplicit {
         if (s.qss_weighted_d) pb = ab*pep + (1.0 - ab)*pe0;
         e = Kokkos::fmax(e0 + h*qss::Phi(h*pb)*(qt - pb*e0), 0.0);
       }
+    }
+    if (energy_tol) {
+      const Real g = 0.9*Kokkos::sqrt(s.qss_energy_tol*e0/(Kokkos::fabs(e - e_pred) + SMALL));
+      h_energy = h*Kokkos::fmin(2.0, Kokkos::fmax(0.2, g));
     }
     Network::Closures(y, y0, cell);
     return h;
