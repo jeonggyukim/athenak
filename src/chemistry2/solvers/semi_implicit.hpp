@@ -87,6 +87,17 @@ struct SemiImplicitSettings {
       throw std::runtime_error("semi_implicit_order must be 1 or 2, not " +
                                std::to_string(s.order));
     }
+    // experiment keys (branch c2-alpha-qss): defaults as above
+    s.qss_correctors = pin->GetOrAddInteger(block, "semi_implicit_qss_correctors",
+                                            s.qss_correctors);
+    s.qss_energy_corrector = pin->GetOrAddBoolean(
+        block, "semi_implicit_qss_energy_corrector", s.qss_energy_corrector);
+    s.qss_energy_phi2 = pin->GetOrAddBoolean(block, "semi_implicit_qss_energy_phi2",
+                                             s.qss_energy_phi2);
+    s.qss_gauss_seidel = pin->GetOrAddBoolean(block, "semi_implicit_qss_gauss_seidel",
+                                              s.qss_gauss_seidel);
+    s.slope_step_limit = pin->GetOrAddBoolean(block, "semi_implicit_slope_step_limit",
+                                              s.slope_step_limit);
     return s;
   }
 };
