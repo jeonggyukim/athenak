@@ -63,6 +63,9 @@ struct SemiImplicitSettings {
   // each at the latest values of the species before it (Gauss-Seidel); the predictor
   // and the rate coefficients and derived species of each pass stay as in the Jacobi pass
   bool qss_gauss_seidel = false;
+  // timing experiment for qss_gauss_seidel: 0 rates at the latest y; 1 rates at the
+  // pass-start state (Jacobi values, Gauss-Seidel loop); 2 latest values on a local copy
+  int qss_gs_mode = 0;
   // order 1 energy: false linearized backward Euler with dedot/de <= 0, true one step
   // e + h edot phi1(min(h dedot/de, 1))
   bool phi_energy = true;
@@ -316,8 +319,16 @@ class SemiImplicit {
       Real qep = 0.0, pep = 0.0;
       if (!phi_energy) EnergyLossForm(s, yp, ep, cell, sub, &qep, &pep);
       if (s.qss_gauss_seidel && s.qss_blocks) {
-        CorrectInOrder(s, y, y0, c0, d0, b0, ep, cell, sub, h,
-                       typename Network::QSSOrder{});
+        if (s.qss_gs_mode == 2) {
+          Real yl[NSPEC];  // NOLINT(runtime/arrays)
+          for (int k = 0; k < NSPEC; k++) yl[k] = y[k];
+          CorrectInOrder(s, yl, yl, y0, c0, d0, b0, ep, cell, sub, h,
+                         typename Network::QSSOrder{});
+          for (int k = 0; k < NSPEC; k++) y[k] = yl[k];
+        } else {
+          CorrectInOrder(s, (s.qss_gs_mode == 1) ? yp : y, y, y0, c0, d0, b0, ep, cell,
+                         sub, h, typename Network::QSSOrder{});
+        }
       } else {
         AllRates(yp, ep, cell, sub, cp, dp, AllSpecies{});
         for (int k = 0; k < NSPEC; k++) {
@@ -363,29 +374,32 @@ class SemiImplicit {
     return y0 + h*qss::Phi(h*db)*(ct - db*y0);
   }
 
-  //! Gauss-Seidel corrector pass: species and blocks K... in order, each from the
-  //! current y (rate coefficients and derived species from sub)
+  //! Gauss-Seidel corrector pass: species and blocks K... in order, each with the rates
+  //! at yr (yr = y: the latest values), written to y (rate coefficients and derived
+  //! species from sub)
   template <int... K>
   KOKKOS_INLINE_FUNCTION static void CorrectInOrder(
-      const SemiImplicitSettings &s, Real *y, const Real *y0, const Real *c0,
-      const Real *d0, const qss::Block2 *b0, const Real e, const Cell &cell,
-      const Substep &sub, const Real h, std::integer_sequence<int, K...>) {
-    (CorrectOne<K>(s, y, y0, c0, d0, b0, e, cell, sub, h), ...);
+      const SemiImplicitSettings &s, const Real *yr, Real *y, const Real *y0,
+      const Real *c0, const Real *d0, const qss::Block2 *b0, const Real e,
+      const Cell &cell, const Substep &sub, const Real h,
+      std::integer_sequence<int, K...>) {
+    (CorrectOne<K>(s, yr, y, y0, c0, d0, b0, e, cell, sub, h), ...);
   }
   template <int K>
-  KOKKOS_INLINE_FUNCTION static void CorrectOne(const SemiImplicitSettings &s, Real *y,
-                                                const Real *y0, const Real *c0,
-                                                const Real *d0, const qss::Block2 *b0,
-                                                const Real e, const Cell &cell,
-                                                const Substep &sub, const Real h) {
+  KOKKOS_INLINE_FUNCTION static void CorrectOne(const SemiImplicitSettings &s,
+                                                const Real *yr, Real *y, const Real *y0,
+                                                const Real *c0, const Real *d0,
+                                                const qss::Block2 *b0, const Real e,
+                                                const Cell &cell, const Substep &sub,
+                                                const Real h) {
     using Blocks = typename Network::QSSBlocks;
     constexpr int IB = IndexIn<K>(Blocks{});
     if constexpr (IB >= 0) {
-      const qss::Block2 bp = Network::template QSSBlock<K>(y, cell, sub);
+      const qss::Block2 bp = Network::template QSSBlock<K>(yr, cell, sub);
       BlockStep(b0[IB], bp, y0, h, y, s.qss_weighted_d);
       Network::template QSSClip<K>(y, y0, b0[IB].budget);
     } else {
-      const CD r = Network::template Rates<K>(y, e, cell, sub);
+      const CD r = Network::template Rates<K>(yr, e, cell, sub);
       y[K] = CorrectSpecies(s, y0[K], c0[K], d0[K], r.c, r.d, h);
     }
   }
