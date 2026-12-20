@@ -53,6 +53,9 @@ struct SemiImplicitSettings {
   // alpha-QSS corrector loss rate: false (d0 + dp)/2 (Mott et al.), true d0 + alpha (dp -
   // d0), so the stiff limit is cp/dp
   bool qss_weighted_d = true;
+  // alpha-QSS with the phi energy step: also correct e in each corrector pass with half
+  // the change of edot - dedot/de e from the start to the predicted state
+  bool qss_energy_corrector = false;
   // order 1 energy: false linearized backward Euler with dedot/de <= 0, true one step
   // e + h edot phi1(min(h dedot/de, 1))
   bool phi_energy = true;
@@ -319,6 +322,11 @@ class SemiImplicit {
         AllBlocks(yp, cell, sub, bp, Blocks{});
         for (int b = 0; b < NB; b++) BlockStep(b0[b], bp[b], y0, h, y, s.qss_weighted_d);
         ClipBlocks(y, y0, b0, Blocks{});
+      }
+      if (phi_energy && s.qss_energy_corrector) {
+        const Real r = Network::Edot(yp, ep, cell, sub) - edot0 - j0*(ep - e0);
+        const Real phi1 = qss::Phi(-Kokkos::fmin(h*j0, 1.0));
+        e = Kokkos::fmax(e0 + h*(edot0 + 0.5*r)*phi1, 0.0);
       }
       if (!phi_energy) {
         Real pb = 0.5*(pe0 + pep);
