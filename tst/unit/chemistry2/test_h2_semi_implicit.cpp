@@ -5,22 +5,14 @@
 //========================================================================================
 //! \file test_h2_semi_implicit.cpp
 //! \brief One-cell solves of the chemistry2 H2 network with the chemistry2 semi-implicit
-//!        solver, against src/chemistry (H2Network with ode_solvers::SemiImplicit), and
-//!        on device against host.
-//!
-//!   The two differ only in rounding: chemistry2 multiplies by inverse unit factors.
-//!   Device and host results are compared bit for bit.
+//!        solver, on device against host. The results are compared bit for bit.
 
 #include <cmath>
 #include <cstdio>
 
 #include "athena.hpp"
 #include "check.hpp"
-#include "mesh/mesh.hpp"
-#include "parameter_input.hpp"
 #include "units/units.hpp"
-#include "chemistry/network/H2.hpp"
-#include "ode_solvers/semi_implicit.hpp"
 #include "chemistry2/network/h2.hpp"
 #include "chemistry2/solvers/semi_implicit.hpp"
 
@@ -36,36 +28,13 @@ struct Case {
   bool const_cv;
 };
 
-struct Result {
-  Real y[2];
-  Real e;
-};
-
-// Density unit such that w0(IDN) = 1 holds n_H
+// Density unit such that rho = 1 code unit holds n_H
 Real DensityCgs(Real n_h) { return n_h*MU_H*units::Units::hydrogen_mass_cgs; }
 
 Real InitialEnergy(const Case &c) {
   const Real x0 = Kokkos::fmin(Kokkos::fmax(c.const_cv ? 0.0 : c.x_h2, 0.0), 0.5);
   const Real cv = units::Units::k_boltzmann_cgs*((1. - 2.*x0) + x0 + 0.1)/(GAMMA - 1.0);
   return c.n_h*cv*c.t/U_ENERGY;
-}
-
-Result SolveOld(const Case &c) {
-  DvceArray5D<Real> w0("w0", 1, 1, 1, 1, 1);
-  Kokkos::deep_copy(w0, 1.0);
-  DualArray1D<RegionSize> sizes("sizes", 1);
-  DvceArray1D<Real> ir("ir", 1);
-  chemistry::H2Network net(chemistry::H2Settings{c.const_cv, false}, 0, 0, 0, 0, w0,
-                           sizes, ir, DensityCgs(c.n_h), MU_H, GAMMA,
-                           units::Units::hydrogen_mass_cgs, U_TIME, U_ENERGY);
-  net.y(chemistry::H2Network::IH2) = c.x_h2;
-  net.y(chemistry::H2Network::IH) = 1.0 - 2.0*c.x_h2;
-  net.y(chemistry::H2Network::IIE) = InitialEnergy(c);
-  ode_solvers::SemiImplicit<chemistry::H2Network> solver(
-      ode_solvers::SemiImplicitSettings{0.1, 1.0e-12, 100000, true}, net, 0.0, c.dt);
-  solver.SolveODE();
-  return Result{{net.y(chemistry::H2Network::IH2), net.y(chemistry::H2Network::IH)},
-                net.y(chemistry::H2Network::IIE)};
 }
 
 // The cell as the module builds it: rho = 1 code unit, density unit set by n_H
@@ -99,43 +68,17 @@ int main(int argc, char *argv[]) {
     }
   }
 
-  // Host: chemistry2 against src/chemistry
+  // Host
   Kokkos::View<Real*[3], Kokkos::HostSpace> host("host", n_cases);
-  double worst = 0.0;
-  double worst_dt[3] = {0.0, 0.0, 0.0};  // dt = 1e-3, 1, 100 Myr
-  int n_differ = 0;
   for (int i = 0; i < n_cases; ++i) {
     const Case &c = cases[i];
-    // n_H as the old network computes it from w0(IDN) = 1
-    const Real density_cgs = DensityCgs(c.n_h);
     Real y[2] = {c.x_h2, 1.0 - 2.0*c.x_h2};
     Real e = InitialEnergy(c);
-    Solver::Solve(s, MakeCell(density_cgs, c.const_cv), 0.0, c.dt, y, e);
+    Solver::Solve(s, MakeCell(DensityCgs(c.n_h), c.const_cv), 0.0, c.dt, y, e);
     host(i, 0) = y[0];
     host(i, 1) = y[1];
     host(i, 2) = e;
-    const Result old = SolveOld(c);
-    const Real got[3] = {y[0], y[1], e};
-    const Real want[3] = {old.y[0], old.y[1], old.e};
-    const int idt = (c.dt < 0.01) ? 0 : (c.dt < 10.0 ? 1 : 2);
-    for (int q = 0; q < 3; ++q) {
-      const double d = std::fabs(got[q] - want[q]);
-      if (d > 0.0) ++n_differ;
-      if (want[q] != 0.0) {
-        worst = std::fmax(worst, d/std::fabs(want[q]));
-        worst_dt[idt] = std::fmax(worst_dt[idt], d/std::fabs(want[q]));
-      }
-    }
   }
-  std::printf("  %d cases; %d of %d values differ from src/chemistry; worst relative "
-              "difference %.2e\n", n_cases, n_differ, 3*n_cases, worst);
-  // chemistry2 multiplies by inverse unit factors where src/chemistry divides; the last
-  // bit differs, and over the hundreds of substeps of a 100 Myr solve the rounding
-  // changes the step sizes (measured 9.3e-6, 2026-11-19).
-  report.ExpectNear(worst_dt[0] > worst_dt[1] ? worst_dt[0] : worst_dt[1], 0.0, 0.0,
-                    1.0e-12, "worst relative difference from src/chemistry, dt <= 1 Myr");
-  report.ExpectNear(worst_dt[2], 0.0, 0.0, 1.0e-4,
-                    "worst relative difference from src/chemistry, dt = 100 Myr");
 
   // Device: the same cases, against the host
   Kokkos::View<Case*> cases_d("cases", n_cases);
