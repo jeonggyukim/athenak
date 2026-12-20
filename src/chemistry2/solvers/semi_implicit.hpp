@@ -59,6 +59,10 @@ struct SemiImplicitSettings {
   // with qss_energy_corrector: weight that change by phi2(x) = alpha(-x) phi(-x), x =
   // min(h dedot/de, 1), instead of phi1(x)/2
   bool qss_energy_phi2 = false;
+  // alpha-QSS correctors (with qss_blocks): species and blocks in the network's QSSOrder,
+  // each at the latest values of the species before it (Gauss-Seidel); the predictor
+  // and the rate coefficients and derived species of each pass stay as in the Jacobi pass
+  bool qss_gauss_seidel = false;
   // order 1 energy: false linearized backward Euler with dedot/de <= 0, true one step
   // e + h edot phi1(min(h dedot/de, 1))
   bool phi_energy = true;
@@ -311,16 +315,17 @@ class SemiImplicit {
       sub = Network::Prepare(yp, ep, cell);
       Real qep = 0.0, pep = 0.0;
       if (!phi_energy) EnergyLossForm(s, yp, ep, cell, sub, &qep, &pep);
-      AllRates(yp, ep, cell, sub, cp, dp, AllSpecies{});
-      for (int k = 0; k < NSPEC; k++) {
-        if (s.qss_blocks && Network::InQSSBlock(k)) continue;
-        Real db = 0.5*(d0[k] + dp[k]);
-        const Real ab = qss::Alpha(h*db);
-        const Real ct = ab*cp[k] + (1.0 - ab)*c0[k];
-        if (s.qss_weighted_d) db = ab*dp[k] + (1.0 - ab)*d0[k];
-        y[k] = y0[k] + h*qss::Phi(h*db)*(ct - db*y0[k]);
+      if (s.qss_gauss_seidel && s.qss_blocks) {
+        CorrectInOrder(s, y, y0, c0, d0, b0, ep, cell, sub, h,
+                       typename Network::QSSOrder{});
+      } else {
+        AllRates(yp, ep, cell, sub, cp, dp, AllSpecies{});
+        for (int k = 0; k < NSPEC; k++) {
+          if (s.qss_blocks && Network::InQSSBlock(k)) continue;
+          y[k] = CorrectSpecies(s, y0[k], c0[k], d0[k], cp[k], dp[k], h);
+        }
       }
-      if (s.qss_blocks) {
+      if (s.qss_blocks && !s.qss_gauss_seidel) {
         qss::Block2 bp[NB];  // NOLINT(runtime/arrays)
         AllBlocks(yp, cell, sub, bp, Blocks{});
         for (int b = 0; b < NB; b++) BlockStep(b0[b], bp[b], y0, h, y, s.qss_weighted_d);
@@ -343,6 +348,53 @@ class SemiImplicit {
     }
     Network::Closures(y, y0, cell);
     return h;
+  }
+
+  //! alpha-QSS corrector of one species from y0 with the start rates c0, d0 and the
+  //! rates cp, dp of the latest state
+  KOKKOS_INLINE_FUNCTION static Real CorrectSpecies(const SemiImplicitSettings &s,
+                                                    const Real y0, const Real c0,
+                                                    const Real d0, const Real cp,
+                                                    const Real dp, const Real h) {
+    Real db = 0.5*(d0 + dp);
+    const Real ab = qss::Alpha(h*db);
+    const Real ct = ab*cp + (1.0 - ab)*c0;
+    if (s.qss_weighted_d) db = ab*dp + (1.0 - ab)*d0;
+    return y0 + h*qss::Phi(h*db)*(ct - db*y0);
+  }
+
+  //! Gauss-Seidel corrector pass: species and blocks K... in order, each from the
+  //! current y (rate coefficients and derived species from sub)
+  template <int... K>
+  KOKKOS_INLINE_FUNCTION static void CorrectInOrder(
+      const SemiImplicitSettings &s, Real *y, const Real *y0, const Real *c0,
+      const Real *d0, const qss::Block2 *b0, const Real e, const Cell &cell,
+      const Substep &sub, const Real h, std::integer_sequence<int, K...>) {
+    (CorrectOne<K>(s, y, y0, c0, d0, b0, e, cell, sub, h), ...);
+  }
+  template <int K>
+  KOKKOS_INLINE_FUNCTION static void CorrectOne(const SemiImplicitSettings &s, Real *y,
+                                                const Real *y0, const Real *c0,
+                                                const Real *d0, const qss::Block2 *b0,
+                                                const Real e, const Cell &cell,
+                                                const Substep &sub, const Real h) {
+    using Blocks = typename Network::QSSBlocks;
+    constexpr int IB = IndexIn<K>(Blocks{});
+    if constexpr (IB >= 0) {
+      const qss::Block2 bp = Network::template QSSBlock<K>(y, cell, sub);
+      BlockStep(b0[IB], bp, y0, h, y, s.qss_weighted_d);
+      Network::template QSSClip<K>(y, y0, b0[IB].budget);
+    } else {
+      const CD r = Network::template Rates<K>(y, e, cell, sub);
+      y[K] = CorrectSpecies(s, y0[K], c0[K], d0[K], r.c, r.d, h);
+    }
+  }
+  //! Position of K in B..., or -1
+  template <int K, int... B>
+  static constexpr int IndexIn(std::integer_sequence<int, B...>) {
+    int i = 0, out = -1;
+    ((out = (out < 0 && B == K) ? i : out, i++), ...);
+    return out;
   }
 
   //! h limited to kappa/|dedot/de| (see SemiImplicitSettings::slope_step_limit)

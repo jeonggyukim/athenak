@@ -93,7 +93,11 @@ struct GOW17Network {
   // is updated with CO; H2+ last, so that it matches the new H2.
   using UpdateOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH_PLUS, IO_PLUS,
                                             IC_PLUS, ICHX, IOHX, ICO, IH2_PLUS>;
-  using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX, IH_PLUS>;
+  using StepLimitingSpecies = std::integer_sequence<int, IH2, ICO, IOHX>;
+  //! alpha-QSS Gauss-Seidel corrector order (qss_gauss_seidel): UpdateOrder with H3+
+  //! before the H+/H2 block; IH_PLUS and ICO stand for their blocks
+  using QSSOrder = std::integer_sequence<int, IHE_PLUS, ISI_PLUS, IH3_PLUS, IH_PLUS,
+                                         IO_PLUS, IC_PLUS, ICHX, IOHX, ICO, IH2_PLUS>;
   //! Where Update<IH_PLUS> updates H3+: after the H+/H2 block, before it, both, or
   //! before it only where H is ionized within the substep
   enum class H3pPosition { AFTER, BEFORE, TWICE, SWITCHED };
