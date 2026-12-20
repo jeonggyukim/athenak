@@ -103,6 +103,9 @@ struct SemiImplicitSettings {
                                               s.qss_gauss_seidel);
     s.slope_step_limit = pin->GetOrAddBoolean(block, "semi_implicit_slope_step_limit",
                                               s.slope_step_limit);
+    s.slope_kappa = pin->GetOrAddReal(block, "semi_implicit_slope_kappa", s.slope_kappa);
+    s.qss_energy_tol = pin->GetOrAddReal(block, "semi_implicit_qss_energy_tol",
+                                         s.qss_energy_tol);
     return s;
   }
 };
