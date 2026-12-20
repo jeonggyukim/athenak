@@ -209,8 +209,8 @@ class SemiImplicit {
 
   //! e + h edot phi(x), phi(x) = (exp(x) - 1)/x, x = h dedot/de: exact for edot linear in
   //! e; x <= 1 keeps a positive slope from extrapolating the linearization far
-  KOKKOS_INLINE_FUNCTION static Real EnergyStep(const Real e, const Real h, const Real edot,
-                                                const Real dedot_de) {
+  KOKKOS_INLINE_FUNCTION static Real EnergyStep(const Real e, const Real h,
+                                                const Real edot, const Real dedot_de) {
     const Real x = Kokkos::fmin(h*dedot_de, 1.0);
     const Real phi = (Kokkos::fabs(x) < 1.0e-8) ? 1.0 + 0.5*x : Kokkos::expm1(x)/x;
     return Kokkos::fmax(e + h*edot*phi, 0.0);
