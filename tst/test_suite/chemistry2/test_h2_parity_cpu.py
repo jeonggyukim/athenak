@@ -1,11 +1,11 @@
 """
 chemistry2 against chemistry: the H2 uniform and H2 advection problems, run with the
 semi-implicit solver under <chemistry> and under <chemistry2> from the same input file,
-give the same primitive variables at every output.
+give the same primitive variables at every output to 1e-3.
 
-The two modules differ only in rounding (chemistry2 multiplies by inverse unit factors);
-measured 1.3e-15 (uniform) and 1.7e-13 (advection) relative to t = 5 Myr, 2026-11-20
-(chemistry2 integrates each step from 0, src/chemistry from the mesh time).
+The two modules differ in the energy update: exponential Euler in chemistry2, linearized
+backward Euler in chemistry. The largest relative difference to t = 5 Myr is 2.9e-4
+(uniform) and 8.0e-5 (advection).
 """
 
 import glob
@@ -16,7 +16,7 @@ import pytest
 from test_suite import testutils
 
 problems = ["uniform", "advection"]
-rtol = 1.0e-12
+rtol = 1.0e-3
 
 
 def chemistry2_input(input_file, out_file):
