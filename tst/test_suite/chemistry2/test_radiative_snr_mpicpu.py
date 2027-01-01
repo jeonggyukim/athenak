@@ -6,8 +6,8 @@ hot mass M_sf and the radial momentum p_sf are compared with this code's own ref
 run (inputs/chemistry2/radiative_snr_ncr.athinput, Mac CPU, g++-16; the same to 6 digits
 on 1, 4 and 8 MPI ranks). The test runs on 8 ranks, one 32^3 MeshBlock each.
 
-The same run against Tigris NCR (tst/regression feedback/rad_snr, 4 ranks): t_sf -0.01%,
-M_sf +1.4%, p_sf +0.1%.
+The same run against Tigris NCR (tst/regression feedback/rad_snr, 4 ranks): t_sf -1.2%
+(one hydro step), M_sf +0.1%, p_sf -0.5%.
 """
 
 import numpy as np
@@ -20,7 +20,7 @@ input_file = "../../../inputs/chemistry2/radiative_snr_ncr.athinput"
 U_M = 6.882615081124725e31/1.98841586e33   # Msun
 U_V = 3.0856775809623245e18/3.08567758e13/1e5   # km/s
 
-reference = {"t_sf": 0.0384684, "M_sf": 1503.91, "p_sf": 1.93076e5}
+reference = {"t_sf": 0.037998, "M_sf": 1484.50, "p_sf": 1.91887e5}
 tolerance = {"t_sf": 0.005, "M_sf": 0.01, "p_sf": 0.005}
 
 

@@ -12,9 +12,9 @@
 //!   The interval is split into substeps of length h, each limited to dt_sub_frac times
 //!   the energy timescale e/|edot| and the timescales y/|f| of the species the network
 //!   lists in StepLimitingSpecies; after nsub_max - 1 substeps the last one takes the
-//!   time left. In each substep the internal energy takes one linearized backward Euler
-//!   step,
-//!     e^{n+1} = e^n + h edot / (1 - h dedot/de),
+//!   time left. In each substep the internal energy takes the exact step of the energy
+//!   equation linearized in e, with x = min(h dedot/de, 1),
+//!     e^{n+1} = e^n + h edot (exp(x) - 1)/x,
 //!   and then, with the rate coefficients recomputed at the new temperature if
 //!   refresh_rates, each species in UpdateOrder takes one backward Euler step
 //!     y_k^{n+1} = (y_k^n + h c_k) / (1 + h d_k),
@@ -178,13 +178,12 @@ class SemiImplicit {
     }
     e = Kokkos::fmax(e, 0.0);
 
-    // rates at the current state, then edot and its (non-positive) slope d(edot)/de
+    // rates at the current state, then edot and its slope d(edot)/de
     Substep sub = Network::Prepare(y, e, cell);
     Real edot = 0.0, dedot_de = 0.0;
     if (!species_only) {
       if constexpr (HasEdotDerivative<Network>::value) {
         edot = Network::EdotWithDerivative(y, e, cell, sub, &dedot_de);
-        dedot_de = Kokkos::fmin(dedot_de, 0.0);
       } else {
         edot = Network::Edot(y, e, cell, sub);
         dedot_de = EnergyDerivative(y, e, cell, sub, edot);
@@ -196,10 +195,10 @@ class SemiImplicit {
                        : ChooseStep(s, y, e, cell, sub, edot, t_left,
                                     typename Network::StepLimitingSpecies{});
 
-    // energy first (linearized backward Euler), then the species in order, then the
+    // energy first (exact for linear edot), then the species in order, then the
     // species set by closure (e.g. electrons by charge conservation)
     if (!species_only) {
-      e = Kokkos::fmax(e + h*edot/(1.0 - h*dedot_de), 0.0);
+      e = EnergyStep(e, h, edot, dedot_de);
       if (s.refresh_rates) sub = Network::Prepare(y, e, cell);
     }
     UpdateInOrder(y, y_n, e, cell, sub, h, typename Network::UpdateOrder{});
@@ -208,11 +207,19 @@ class SemiImplicit {
   }
 
 
+  //! e + h edot phi(x), phi(x) = (exp(x) - 1)/x, x = h dedot/de: exact for edot linear in
+  //! e; x <= 1 keeps a positive slope from extrapolating the linearization far
+  KOKKOS_INLINE_FUNCTION static Real EnergyStep(const Real e, const Real h,
+                                                const Real edot, const Real dedot_de) {
+    const Real x = Kokkos::fmin(h*dedot_de, 1.0);
+    const Real phi = (Kokkos::fabs(x) < 1.0e-8) ? 1.0 + 0.5*x : Kokkos::expm1(x)/x;
+    return Kokkos::fmax(e + h*edot*phi, 0.0);
+  }
+
   static constexpr Real SMALL = 1e-35;
   static constexpr Real DE_REL = 1.0e-4;
 
-  //! dedot/de by a one-sided difference at fixed species, clamped to <= 0: only a
-  //! negative slope damps the energy step
+  //! dedot/de by a one-sided difference at fixed species
   KOKKOS_INLINE_FUNCTION static Real EnergyDerivative(const Real *y, const Real e,
                                                       const Cell &cell,
                                                       const Substep &sub,
@@ -220,7 +227,7 @@ class SemiImplicit {
     if (edot == 0.0 || e <= 0.0) return 0.0;
     const Real de = DE_REL*e;
     const Real edot_p = Network::Edot(y, e + de, cell, sub);
-    return Kokkos::fmin((edot_p - edot)/de, 0.0);
+    return (edot_p - edot)/de;
   }
 
   //! Shortest of: the time left, dt_sub_frac e/|edot|, each step-limiting species'
